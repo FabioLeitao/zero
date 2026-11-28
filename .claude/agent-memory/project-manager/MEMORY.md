@@ -2,4 +2,5 @@
 - [Sem API Anthropic](feedback_sem_api_anthropic.md) — operador só tem subscription; nunca --mode/--allow-escalation no zero, usar ZERO_PROVIDER e -m
 - [Planos reduzidos](user_planos_reduzidos.md) — operador com assinaturas menores (ChatGPT Go, Claude, Cursor); cota é escassa, free-tier primeiro
 - [Rodada 2.10 (23-25/nov)](project_zero_rodada_2_10.md) — corte na #1234 (head 41b2120a), #54 mesclada, descrição com escopo; aguarda mantenedor
+- [Rodada 28/nov](project_zero_rodada_20261128.md) — modo autônomo temporário; 2.11 (#60) e 2.16 (#62) mescladas; merge-green interativo; label issue-approved no fork; upstream #1237/#967/#1217 mapeadas
 - [Sem worktree nem cópia](feedback_sem_worktree_nem_copia.md) — ordem do operador 24/nov: nunca worktree/cópia de repo; tudo em branch do clone; build script conflita
