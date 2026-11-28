@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// hasUTF8BOM reports whether the content starts with a UTF-8 BOM.
+func hasUTF8BOM(content string) bool {
+	if len(content) < 3 {
+		return false
+	}
+	return content[0] == 0xEF && content[1] == 0xBB && content[2] == 0xBF
+}
+
 // writePreimageBeforeObserve is a deterministic test hook. Production leaves
 // it nil. Tests substitute the pathname after the write root is open and
 // before existence or bytes are read, so a dissenting absolute-path resolution
@@ -109,6 +117,7 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 	}
 	priorContent := ""
 	priorContentKnown := !existed
+	priorHasBOM := false
 	if existed {
 		if options.FileTracker != nil && !options.FileTracker.SeenWhole(absolutePath) {
 			return errorResult(fileUnseenMessage(relativePath))
@@ -132,6 +141,7 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 			priorInfo = info
 			priorContent = string(current)
 			priorContentKnown = true
+			priorHasBOM = hasUTF8BOM(priorContent)
 		}
 	}
 
@@ -147,7 +157,13 @@ func (tool writeFileTool) RunWithOptions(ctx context.Context, args map[string]an
 	if priorContentKnown {
 		expectedContent = &priorContent
 	}
-	commitErr := commitRootedFileContents(root, absolutePath, rootedRelative, priorInfo, expectedContent, content)
+	// Preserve UTF-8 BOM: if the prior file had a BOM and the new content doesn't,
+	// prepend the BOM to avoid corrupting files that expect it (JSON, CSV, etc.)
+	contentToWrite := content
+	if existed && priorHasBOM && !hasUTF8BOM(content) {
+		contentToWrite = "\uFEFF" + content
+	}
+	commitErr := commitRootedFileContents(root, absolutePath, rootedRelative, priorInfo, expectedContent, contentToWrite)
 	if commitErr != nil && !errors.Is(commitErr, errFilePublishedWithCleanupFailure) {
 		return errorResult("Error writing file " + relativePath + ": " + commitErr.Error())
 	}
