@@ -244,7 +244,15 @@ func restoreFormattedFile(root *os.Root, relativePath string, content string, mo
 		_ = file.Close()
 		return err
 	}
-	return file.Close()
+	if err := file.Close(); err != nil {
+		return err
+	}
+	// OpenFile applies the process umask to the creation mode, which drops the
+	// owner execute bit (and other bits masked by umask). The caller captured
+	// the original mode and expects it restored exactly, so apply it now that
+	// the file exists. Chmod on a recreated file never follows a pre-existing
+	// symlink trick: root.Chmod resolves within the write root.
+	return root.Chmod(relativePath, mode)
 }
 
 // formatterBinaryInWriteRoots reports whether the resolved formatter binary

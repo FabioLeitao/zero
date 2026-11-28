@@ -196,6 +196,13 @@ func TestWriteFileRecreatesFormatterDeletedTargetWithOriginalMode(t *testing.T) 
 				if err := os.WriteFile(targetPath, []byte("before\n"), tc.wantMode); err != nil {
 					t.Fatal(err)
 				}
+				// os.WriteFile applies the process umask to the creation mode,
+				// which can drop the owner execute bit (e.g. 0751 -> 0750 with
+				// umask 0027). Apply the exact mode so the test pins the mode
+				// that write_file actually observes and must restore.
+				if err := os.Chmod(targetPath, tc.wantMode); err != nil {
+					t.Fatal(err)
+				}
 			}
 			priorRunner := runFormatOnWriteCommand
 			runFormatOnWriteCommand = func(_ context.Context, _ string, _ []string, _ string) error {

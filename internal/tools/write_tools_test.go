@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -1418,6 +1419,123 @@ func TestApplyPatchReportsChangedFiles(t *testing.T) {
 	}
 	if res.Display.Kind != "diff" {
 		t.Errorf("Display.Kind = %q, want diff", res.Display.Kind)
+	}
+}
+
+func TestWriteFilePreservesBOMOnCreate(t *testing.T) {
+	root := t.TempDir()
+	// UTF-8 BOM is \uFEFF (3 bytes: EF BB BF)
+	contentWithBOM := "\uFEFF<html>hi</html>"
+	res := NewScopedWriteFileTool(root, nil).Run(context.Background(), map[string]any{
+		"path":    "with-bom.txt",
+		"content": contentWithBOM,
+	})
+	if res.Status != StatusOK {
+		t.Fatalf("write with BOM failed: %s: %s", res.Status, res.Output)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "with-bom.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The file should start with BOM
+	if !bytes.HasPrefix(got, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("BOM not preserved on create: got %q", got)
+	}
+	// And the content should follow
+	if string(got[3:]) != "<html>hi</html>" {
+		t.Fatalf("content after BOM mismatch: got %q", string(got[3:]))
+	}
+}
+
+func TestWriteFilePreservesBOMOnOverwrite(t *testing.T) {
+	root := t.TempDir()
+	// Create a file with BOM first (using explicit bytes to ensure BOM is present)
+	initialContent := append([]byte{0xEF, 0xBB, 0xBF}, []byte("original content\n")...)
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), initialContent, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Overwrite with new content that has BOM
+	newContent := "\uFEFFnew content\n"
+	res := NewScopedWriteFileTool(root, nil).Run(context.Background(), map[string]any{
+		"path":      "file.txt",
+		"content":   newContent,
+		"overwrite": true,
+	})
+	if res.Status != StatusOK {
+		t.Fatalf("overwrite with BOM failed: %s: %s", res.Status, res.Output)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "file.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(got, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("BOM not preserved on overwrite: got %q", got)
+	}
+	if string(got[3:]) != "new content\n" {
+		t.Fatalf("content after BOM mismatch: got %q", string(got[3:]))
+	}
+}
+
+func TestWriteFilePreservesBOMWhenOverwritingFileWithoutBomInContent(t *testing.T) {
+	root := t.TempDir()
+	// Create a file with BOM first
+	initialContent := append([]byte{0xEF, 0xBB, 0xBF}, []byte("original content\n")...)
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), initialContent, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Overwrite with content that does NOT include BOM - BOM should still be preserved
+	newContent := "new content\n"
+	res := NewScopedWriteFileTool(root, nil).Run(context.Background(), map[string]any{
+		"path":      "file.txt",
+		"content":   newContent,
+		"overwrite": true,
+	})
+	if res.Status != StatusOK {
+		t.Fatalf("overwrite failed: %s: %s", res.Status, res.Output)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "file.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// BOM should be preserved even when the new content doesn't have it
+	if !bytes.HasPrefix(got, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("BOM not preserved when overwriting file without BOM in new content: got %q", got)
+	}
+	if string(got[3:]) != "new content\n" {
+		t.Fatalf("content after BOM mismatch: got %q", string(got[3:]))
+	}
+}
+
+func TestWriteFileNoBOMWhenNoPriorBOM(t *testing.T) {
+	root := t.TempDir()
+	// Create a file without BOM
+	initialContent := "original content\n"
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte(initialContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Overwrite - should NOT add BOM
+	newContent := "new content\n"
+	res := NewScopedWriteFileTool(root, nil).Run(context.Background(), map[string]any{
+		"path":      "file.txt",
+		"content":   newContent,
+		"overwrite": true,
+	})
+	if res.Status != StatusOK {
+		t.Fatalf("overwrite failed: %s: %s", res.Status, res.Output)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "file.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// BOM should NOT be added
+	if bytes.HasPrefix(got, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("BOM should not be added when prior file had no BOM: got %q", got)
+	}
+	if string(got) != "new content\n" {
+		t.Fatalf("content mismatch: got %q", string(got))
 	}
 }
 
