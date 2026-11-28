@@ -1427,13 +1427,13 @@ func TestWriteFilePreservesBOMOnCreate(t *testing.T) {
 	// UTF-8 BOM is \uFEFF (3 bytes: EF BB BF)
 	contentWithBOM := "\uFEFF<html>hi</html>"
 	res := NewScopedWriteFileTool(root, nil).Run(context.Background(), map[string]any{
-		"path":    "with-bom.html",
+		"path":    "with-bom.txt",
 		"content": contentWithBOM,
 	})
 	if res.Status != StatusOK {
 		t.Fatalf("write with BOM failed: %s: %s", res.Status, res.Output)
 	}
-	got, err := os.ReadFile(filepath.Join(root, "with-bom.html"))
+	got, err := os.ReadFile(filepath.Join(root, "with-bom.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
