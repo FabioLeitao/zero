@@ -1,5 +1,5 @@
 # Modo de operação
-Modo: supervisionado
+Modo: autonomo
 Desde: 2026-11-16
 Decidido por: operador (via Owl)
 Paradas adiadas: nenhuma
