@@ -9,7 +9,15 @@ O `FabioLeitao/zero` é o fork do `Twigpine/zero` (Go) com patches próprios ain
 
 **Regra nº 1:** nada é escrito no upstream sem o "vai" explícito do operador (ver `docs/operacao.md`). **Regra nº 2:** o `cyber-senior` roda a cada SHA entregue, antes do revisor.
 
-## Estado em 2026-11-25
+## Estado em 2026-11-28 19:45 UTC
+**Sincronização com o GitHub (28/nov):**
+- Issues fechadas: #23, #24, #29, #26, #37, #45 (PRs mesclados no fork).
+- Issues marcadas `adiada` com evento `coordenacao`: #44, #53, #27, #32, #33, #21.
+- **PR #65 mesclado** (desenhos 2.7, 2.8, 2.9, 2.12, 2.13) — desenhos agora no `main`.
+- **Fila:** 5 desenhos prontos para QA (2.7, 2.8, 2.9, 2.12, 2.13) — PR único para todos, por épico.
+- **Modo:** autônomo (do seu "vai" em 28/nov), PRs #63 e #64 mesclados.
+
+**Pronto:** corte da #1234 (2.10) no head `41b2120a`, PR #54 mesclada; descrição da #1234 com a seção de escopo da #1148 (operador, 2026-11-25).
 **Pronto:** corte da #1234 (2.10) no head `41b2120a`, PR #54 mesclada; descrição da #1234 com a seção de escopo da #1148 (operador, 2026-11-25).
 **Aguardando:** novo review do mantenedor na `Twigpine/zero#1234` (o review de 2026-11-19 segue `CHANGES_REQUESTED`).
 **Pendências do operador:** 2.12 antes de qualquer build; 2.13; 2.14 depois do aceite; 1.6 e 1.7 como antes. **2.11 entregue em 28/nov (PR #60):** dois testes de ModelReported, commit `a216eefd`, modelo `opencode-go/hy4`, cyber `sem-achados`, revisor `pode mesclar`. **2.16 entregue em 28/nov (PR #62):** write_file preserva UTF-8 BOM + correção de modo no format-on-write (issues #61 fechada, origem upstream #967 aprovada). Label `issue-approved` criada no fork para acompanhar o upstream. Modo autônomo temporário autorizado pelo operador em 28/nov.
