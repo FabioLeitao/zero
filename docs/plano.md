@@ -9,6 +9,9 @@ O `FabioLeitao/zero` é o fork do `Twigpine/zero` (Go) com patches próprios ain
 
 **Regra nº 1:** nada é escrito no upstream sem o "vai" explícito do operador (ver `docs/operacao.md`). **Regra nº 2:** o `cyber-senior` roda a cada SHA entregue, antes do revisor.
 
+## Estado em 2026-11-30
+**Ritual do PM no repo:** `docs/ops/PM_RITUAL_PROJECTAGENTS.md` (2.17). **Testes de aceitação do QA entregues e mesclados** (#67–#71): 2.7, 2.8, 2.9, 2.12, 2.13, em `aceitacao/` (Go, caixa-preta via `os/exec`, pendentes com `Pendente(t, "2.x")`). **2.7 em implementação:** PR #72 (`ReserveDraftDir`), gate com testes/build/vulncheck verdes; pendências do gate: `lint-static` (incompatibilidade de SDK do golangci-lint no ambiente, fora do código) e `vulncheck-windows` (build tag `//go:build linux` em `reserve.go` referenciada por `exec.go` — correção a levar ao PR). CI do GitHub não roda em PR do fork (desde 2026-10-14). Modo autônomo ativo; merges pelo operador via `merge-green`.
+
 ## Estado em 2026-11-28
 **Sincronização com o GitHub (28/nov):** as issues das tarefas já entregues foram fechadas — #23 (1.1), #24 (1.2), #29 (1.4), #26 (2.1), #37 (2.4) e #45 (2.6). As que esperam decisão de fora do fluxo foram marcadas `adiada` com evento `coordenacao`: #44 (2.5), #53 (2.10), #27 (2.2), #32 (2.3) e #33 (1.7). A fila deixou de propor trabalho pronto. **Modo:** o operador mudou `docs/operacao.md` para `autonomo` em 28/nov; neste repo valem as regras duras: só o operador mescla, nada no upstream sem "vai", código Go vai para dev externo.
 
@@ -94,6 +97,7 @@ Por que 3 e 4 separadas: o fluxo exige o desenho e os testes mesclados antes de 
 - **2.12** [#55, aberta] *(gestão)* `zero-databoar-build` monta o build no clone canônico, num branch, nunca em worktree (ordem do operador de 2026-11-24). Até sair, não rodar o script.
 - **2.13** [#56, aberta] *(backend)* O zero trata "usage limit has been reached" como 429 transitório e repete 6 vezes em 60 s.
 - **2.14** [a criar, depois do aceite da #1234] *(gestão, só no fork)* Levar o corte da 2.10 ao `main` do fork (o rótulo `rmodel` ainda carrega o held usage) e reconstruir o binário do T14 a partir do `main`: o instalado hoje é a candidata `7f041a85`, que só existe como ref local.
+- **2.17** [aberta em 30/nov] *(gestão)* Ritual do PM do PA no repo: `docs/ops/PM_RITUAL_PROJECTAGENTS.md` (sequenciamento, regras duras e limites do harness aprendidos nas rodadas de 18/nov a 30/nov), como o boar-pm fez no data-boar (#2412). Documentação só; sem desenho nem testes do QA (trilha rápida).
 
 **Dev externo da 2.1: Cursor, com justificativa por escrito.** O Cursor é eventual neste repo (só se crítico ou pedido pelo operador). Aqui o operador pediu: a tarefa é pequena e sensível, porque a falha seria deixar um valor controlado por um gateway chegar a um terminal; o operador tem franquia no Cursor. **Reserva: OpenCode**, se a franquia acabar. O `backend-dev-senior` do PA é Python + Docker, e o zero é Go.
 
