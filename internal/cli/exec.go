@@ -205,6 +205,16 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
+
+	// Reserve the spec draft directory before any sandboxed child starts,
+	// so the protected-create monitor has no target to watch for .zero
+	// and the child gets a read-only bind instead.
+	if options.useSpec {
+		if err := specmode.ReserveDraftDir(workspaceRoot); err != nil {
+			return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
+		}
+	}
+
 	// trustRoot is the ORIGINAL launch directory, captured before any --worktree
 	// reassignment below, so a worktree of a trusted repo inherits that repo's
 	// trust instead of being seen as a fresh untrusted path.
