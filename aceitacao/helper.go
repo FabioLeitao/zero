@@ -57,15 +57,15 @@ func RequireBinary(t *testing.T, binary string) {
 
 // Command represents a command to run against the binary.
 type Command struct {
-	binary    string
-	args      []string
-	env       map[string]string
-	dir       string
-	stdin     string
-	timeout   time.Duration
-	ExitCode  int
-	Stdout    string
-	Stderr    string
+	binary   string
+	args     []string
+	env      map[string]string
+	dir      string
+	stdin    string
+	timeout  time.Duration
+	ExitCode int
+	Stdout   string
+	Stderr   string
 }
 
 // NewCommand creates a new Command builder.

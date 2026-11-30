@@ -79,6 +79,13 @@ func (m model) handleSpecCommand(task string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) createSpecDraftSession(task string) (model, error) {
+	// Reserve the spec draft directory before any sandboxed child starts,
+	// so the protected-create monitor has no target to watch for .zero
+	// and the child gets a read-only bind instead.
+	if err := specmode.ReserveDraftDir(m.cwd); err != nil {
+		return m, err
+	}
+
 	session, err := m.sessionStore.Create(sessions.CreateInput{
 		SessionKind:        sessions.SessionKindSpecDraft,
 		Title:              tuiSessionTitle(task),

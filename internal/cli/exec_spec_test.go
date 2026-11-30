@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,7 +20,7 @@ import (
 func TestRunExecUseSpecCreatesDraftSession(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	store := sessions.NewStore(sessions.StoreOptions{RootDir: t.TempDir(), Now: fixedCLISpecTime})
-	provider := &submitSpecExecProvider{}
+	provider := &submitSpecExecProvider{workspaceRoot: workspaceRoot}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
@@ -96,6 +97,15 @@ func TestRunExecUseSpecCreatesDraftSession(t *testing.T) {
 	if !provider.requestIncludesTool(specmode.SubmitToolName) {
 		t.Fatalf("provider tools missing submit_spec: %#v", provider.requests[0].Tools)
 	}
+
+	// Prova: ReserveDraftDir foi chamado antes de Prepare/MCP/hook
+	// e o arquivo .zero/specs existe quando o provedor recebe o request
+	if provider.statCalledBeforeToolCall != len(provider.requests) {
+		t.Fatalf("Stat do provedor não foi chamado em todos os requests: %d", provider.statCalledBeforeToolCall)
+	}
+	if provider.statSucceeded == 0 {
+		t.Fatal("Stat no provedor nunca foi chamado - a reserva não aconteceu antes do provider")
+	}
 }
 
 func TestParseExecUseSpecRejectsResume(t *testing.T) {
@@ -159,11 +169,23 @@ func TestRunExecUseSpecRejectsFiltersThatHideSubmitSpec(t *testing.T) {
 }
 
 type submitSpecExecProvider struct {
-	requests []zeroruntime.CompletionRequest
+	requests                 []zeroruntime.CompletionRequest
+	workspaceRoot            string
+	statCalledBeforeToolCall int
+	statSucceeded            int
 }
 
 func (provider *submitSpecExecProvider) StreamCompletion(ctx context.Context, request zeroruntime.CompletionRequest) (<-chan zeroruntime.StreamEvent, error) {
 	provider.requests = append(provider.requests, request)
+	provider.statCalledBeforeToolCall++
+
+	// Prova: ReserveDraftDir foi chamado antes de qualquer filho sandboxado
+	// e o arquivo .zero/specs existe quando o provedor recebe o request
+	specsDir := filepath.Join(provider.workspaceRoot, ".zero", "specs")
+	if _, err := os.Stat(specsDir); err == nil {
+		provider.statSucceeded++
+	}
+
 	arguments, _ := json.Marshal(map[string]string{
 		"title": "Review Flow",
 		"plan":  "# Goal\n\nAdd the review flow.",

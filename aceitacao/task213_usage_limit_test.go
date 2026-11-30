@@ -175,8 +175,8 @@ func TestA213_4_VariousNormalization(t *testing.T) {
 		"The usage limit has been reached",
 		"the usage limit has been reached",
 		"THE USAGE LIMIT HAS BEEN REACHED",
-		"The  usage  limit  has  been  reached", // extra spaces
-		"The\x00usage\x00limit\x00has\x00been\x00reached", // NUL bytes
+		"The  usage  limit  has  been  reached",                     // extra spaces
+		"The\x00usage\x00limit\x00has\x00been\x00reached",           // NUL bytes
 		"The\u0080usage\u0080limit\u0080has\u0080been\u0080reached", // C1 control
 		"The\u200busage\u200blimit\u200bhas\u200bbeen\u200breached", // zero-width space
 	}
