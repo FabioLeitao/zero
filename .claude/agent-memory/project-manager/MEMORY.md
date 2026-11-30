@@ -1,6 +1,6 @@
-- [Estado do PM do zero](project_zero_pm_estado.md) — regras nº1/nº2, tarefas A e B, gate local e decisões pendentes do operador (15/nov/2026)
-- [Sem API Anthropic](feedback_sem_api_anthropic.md) — operador só tem subscription; nunca --mode/--allow-escalation no zero, usar ZERO_PROVIDER e -m
-- [Planos reduzidos](user_planos_reduzidos.md) — operador com assinaturas menores (ChatGPT Go, Claude, Cursor); cota é escassa, free-tier primeiro
-- [Rodada 2.10 (23-25/nov)](project_zero_rodada_2_10.md) — corte na #1234 (head 41b2120a), #54 mesclada, descrição com escopo; aguarda mantenedor
-- [Rodada 28/nov](project_zero_rodada_20261128.md) — modo autônomo temporário; 2.11 (#60) e 2.16 (#62) mescladas; merge-green interativo; label issue-approved no fork; upstream #1237/#967/#1217 mapeadas
-- [Sem worktree nem cópia](feedback_sem_worktree_nem_copia.md) — ordem do operador 24/nov: nunca worktree/cópia de repo; tudo em branch do clone; build script conflita
+- **Estado do PM do zero** (atualizado 28/nov): regras nº1/nº2, tarefas 2.7-2.13, gate local, decisões do operador.
+- **Sem API Anthropic**: operador só tem subscription; usar ZERO_PROVIDER e `-m`.
+- **Modo autônomo**: ativo desde 28/nov/2026 (autorização operador). Regras: só operador mescla; nada no upstream sem "vai"; Go → dev externo (zero/Cursor).
+- **Rodada 28/nov encerrada**: desenhos 2.7, 2.8, 2.9, 2.12, 2.13 mesclados; PR #63, #64, #65. Eventos notificados em #47, #51, #52, #55, #56. Fila: 5 testes de aceitação para QA (PR único). Custo: US$ 0.00.
+- **Pendências ativas**: QA prepara testes de aceitação (2.7-2.13); depois dev externo (zero) implementa; cyber + revisor analisam; merge via operador.
+- **Aguardando do operador**: merge de PRs de testes/QA; "vai" para PR upstream #1234 (#1148) e #967; instalação de binário no latitude (#1.6); decisão 1.7 (#1220).
