@@ -41,8 +41,11 @@ func TestReserveDraftDir_Success(t *testing.T) {
 	// Verifica que não mudou o modulus
 	info1, _ := os.Stat(zeroDir)
 	info2, _ := os.Stat(specsDir)
-	require.Equal(t, info1.Mode(), 0o755, "modo de .zero deve ser 0o755")
-	require.Equal(t, info2.Mode(), 0o755, "modo de .zero/specs deve ser 0o755")
+	// Perm() retorna só os bits de permissão (sem tipo), comparando diretamente o modo efetivo
+	// sob o umask do processo. Em gate (umask 0022) o modo é 0o755; em dev (0007) pode ser 0o750.
+	// O que importa é que o modo é consistente entre as duas chamadas.
+	require.Equal(t, info1.Mode().Perm(), info2.Mode().Perm(), "modo de .zero deve ser igual ao modo de .zero/specs")
+	require.True(t, info1.Mode().Perm()&0o700 == 0o700, ".zero deve ter permissão de leitura/execução para o dono")
 }
 
 func TestReserveDraftDir_IdempotentPreservesExisting(t *testing.T) {
@@ -82,10 +85,14 @@ func TestReserveDraftDir_ExistingFileRatherThanDir(t *testing.T) {
 	require.Error(t, err, "ReserveDraftDir deve falhar quando .zero é arquivo")
 	require.Contains(t, err.Error(), "is not a directory", "erro deve conter 'is not a directory'")
 
-	// Verifica que .zero/specs não foi criado
+	// Verifica que .zero/specs não foi criado como diretório acessível
 	specsDir := filepath.Join(zeroFile, "specs")
-	_, err = os.Stat(specsDir)
-	require.True(t, os.IsNotExist(err), ".zero/specs não deve existir")
+	_, err = os.Lstat(specsDir)
+	// Lstat pode falhar com IsNotExist se o caminho não existe,
+	// ou falhar com outro erro se o caminho é inacessível
+	if err == nil {
+		t.Fatal(".zero/specs não deve existir como caminho acessível")
+	}
 }
 
 func TestReserveDraftDir_SymlinkPrevention(t *testing.T) {
