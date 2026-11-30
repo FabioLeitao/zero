@@ -26,59 +26,59 @@ func TestA29_1_ToolEvidenceCategories(t *testing.T) {
 	events := []map[string]interface{}{
 		// sandbox_denied
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-1",
-			"name": "bash",
-			"status": "error",
-			"output": "",
+			"name":       "bash",
+			"status":     "error",
+			"output":     "",
 			"meta": map[string]string{
 				"policy_refusal": "sandbox_denied",
 			},
 		},
 		// sandbox_likely_denied
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-2",
-			"name": "bash",
-			"status": "error",
-			"output": "",
+			"name":       "bash",
+			"status":     "error",
+			"output":     "",
 			"meta": map[string]string{
 				"sandbox_likely_denied": "true",
 			},
 		},
 		// grep exit_code: 1 (nonzero_exit)
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-3",
-			"name": "bash",
-			"status": "error",
-			"output": "",
+			"name":       "bash",
+			"status":     "error",
+			"output":     "",
 			"meta": map[string]string{
 				"exit_code": "1",
 			},
 		},
 		// error without exit_code (tool_error)
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-4",
-			"name": "read_file",
-			"status": "error",
-			"output": "file not found",
-			"meta": map[string]string{},
+			"name":       "read_file",
+			"status":     "error",
+			"output":     "file not found",
+			"meta":       map[string]string{},
 		},
 		// unknown status (unclassified)
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-5",
-			"name": "unknown_tool",
-			"status": "weird_status",
-			"output": "",
-			"meta": map[string]string{},
+			"name":       "unknown_tool",
+			"status":     "weird_status",
+			"output":     "",
+			"meta":       map[string]string{},
 		},
 	}
 
@@ -166,23 +166,23 @@ func TestA29_2_OutputDoesNotClassify(t *testing.T) {
 	eventsPath := filepath.Join(ws, "events.jsonl")
 	events := []map[string]interface{}{
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-1",
-			"name": "bash",
-			"status": "error",
-			"output": "Sandbox block detected", // Different output
+			"name":       "bash",
+			"status":     "error",
+			"output":     "Sandbox block detected", // Different output
 			"meta": map[string]string{
 				"exit_code": "1",
 			},
 		},
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-2",
-			"name": "bash",
-			"status": "error",
-			"output": "exit_code: 7 from sandbox",
+			"name":       "bash",
+			"status":     "error",
+			"output":     "exit_code: 7 from sandbox",
 			"meta": map[string]string{
 				"exit_code": "7",
 			},
@@ -237,12 +237,12 @@ func TestA29_3_NoMetaUnclassified(t *testing.T) {
 	eventsPath := filepath.Join(ws, "events.jsonl")
 	events := []map[string]interface{}{
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-1",
-			"name": "some_tool",
-			"status": "error",
-			"output": "something",
+			"name":       "some_tool",
+			"status":     "error",
+			"output":     "something",
 			// No meta field
 		},
 	}
@@ -299,20 +299,20 @@ func TestA29_4_OldSessionsCompatible(t *testing.T) {
 	// Old format event without meta
 	events := []map[string]interface{}{
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-old",
 			"toolCallId": "call-1",
-			"name": "bash",
-			"status": "ok",
-			"output": "success",
+			"name":       "bash",
+			"status":     "ok",
+			"output":     "success",
 		},
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-old",
 			"toolCallId": "call-2",
-			"name": "bash",
-			"status": "error",
-			"output": "failed",
+			"name":       "bash",
+			"status":     "error",
+			"output":     "failed",
 		},
 	}
 
@@ -555,23 +555,23 @@ func TestA29_7_ThreeLayersSameContent(t *testing.T) {
 	eventsPath := filepath.Join(ws, "events.jsonl")
 	events := []map[string]interface{}{
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-1",
-			"name": "bash",
-			"status": "error",
-			"output": "",
-			"meta": map[string]string{"exit_code": "1"},
+			"name":       "bash",
+			"status":     "error",
+			"output":     "",
+			"meta":       map[string]string{"exit_code": "1"},
 			"created_at": "2026-11-18T10:00:00Z",
 		},
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-2",
-			"name": "bash",
-			"status": "ok",
-			"output": "success",
-			"meta": map[string]string{},
+			"name":       "bash",
+			"status":     "ok",
+			"output":     "success",
+			"meta":       map[string]string{},
 			"created_at": "2026-11-18T10:00:00Z",
 		},
 	}
@@ -659,13 +659,13 @@ func TestA29_8_JsonNoColorOrEscape(t *testing.T) {
 	eventsPath := filepath.Join(ws, "events.jsonl")
 	events := []map[string]interface{}{
 		{
-			"type": "tool_result",
+			"type":       "tool_result",
 			"session_id": "sess-1",
 			"toolCallId": "call-1",
-			"name": "bash",
-			"status": "error",
-			"output": "",
-			"meta": map[string]string{"exit_code": "1"},
+			"name":       "bash",
+			"status":     "error",
+			"output":     "",
+			"meta":       map[string]string{"exit_code": "1"},
 			"created_at": "2026-11-18T10:00:00Z",
 		},
 	}
