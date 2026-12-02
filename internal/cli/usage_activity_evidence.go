@@ -51,8 +51,13 @@ func formatUsageActivity(activity usage.Activity, unicode bool) string {
 	return formatUsageActivityStyled(activity, unicode, nil, nil)
 }
 
+// usageStdoutIsTerminal is the shim used by the color layer so tests can inject
+// a fake terminal without depending on a real TTY (D2.9-18/19).
+// Production keeps the real stdoutIsTerminal check.
+var usageStdoutIsTerminal = stdoutIsTerminal
+
 func usageActivityColorEnabled(getenv func(string) string, stdout io.Writer) bool {
-	if getenv == nil || stdout == nil || !stdoutIsTerminal(stdout) {
+	if getenv == nil || stdout == nil || !usageStdoutIsTerminal(stdout) {
 		return false
 	}
 	if strings.TrimSpace(getenv("NO_COLOR")) != "" {

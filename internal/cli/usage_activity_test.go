@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -560,3 +561,237 @@ func TestD2_6_22c_sinceWithBadDates(t *testing.T) {
 		t.Fatalf("D2.6-22(c) prompts = %d, want 2", report.Activity.Prompts)
 	}
 }
+
+func trendActivityForFormatTests() usage.Activity {
+	return usage.Activity{
+		UTCOffset:    "+00:00",
+		HeatmapFrom:  "2026-11-18",
+		HeatmapTo:    "2026-11-18",
+		Sessions:     1,
+		Prompts:      1,
+		Steps:        1,
+		Tools:        usage.ActivityTools{Results: 40, OK: 20, Error: 20, Unknown: 0},
+		ToolEvidence: usage.ActivityToolCategories{NonzeroExit: 10, ToolError: 6, Unclassified: 4},
+		ActiveDays:   1,
+		LongestStreak: usage.ActivityStreak{Days: 1, From: "2026-11-18", To: "2026-11-18"},
+		Days:         []usage.ActivityDay{{Date: "2026-11-18", Events: 1, Prompts: 1, Steps: 1, ToolResults: 1}},
+		Trend: &usage.ActivityTrend{
+			From: "2026-11-17", To: "2026-11-18", PreviousFrom: "2026-11-15", PreviousTo: "2026-11-16",
+			Confidence: "high",
+			Categories: map[string]usage.ActivityTrendCell{
+				"sandbox_policy": {Current: 2, Previous: 1, Delta: 1, CurrentPerMille: 50, PreviousPerMille: 25, DeltaPerMille: 25},
+				"sandbox_likely": {Current: 1, Previous: 2, Delta: -1, CurrentPerMille: 25, PreviousPerMille: 50, DeltaPerMille: -25},
+				"nonzero_exit":   {Current: 10, Previous: 10, Delta: 0, CurrentPerMille: 250, PreviousPerMille: 250, DeltaPerMille: 0},
+				"cancelled":      {Current: 0, Previous: 0, Delta: 0, CurrentPerMille: 0, PreviousPerMille: 0, DeltaPerMille: 0},
+				"tool_error":     {Current: 6, Previous: 3, Delta: 3, CurrentPerMille: 150, PreviousPerMille: 75, DeltaPerMille: 75},
+				"unclassified":   {Current: 4, Previous: 4, Delta: 0, CurrentPerMille: 100, PreviousPerMille: 100, DeltaPerMille: 0},
+			},
+		},
+	}
+}
+
+func stripANSI(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && !((s[j] >= 'A' && s[j] <= 'Z') || (s[j] >= 'a' && s[j] <= 'z')) {
+				j++
+			}
+			if j < len(s) {
+				i = j + 1
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func withFakeTerminal(t *testing.T, isTerm bool) func() {
+	t.Helper()
+	prev := usageStdoutIsTerminal
+	usageStdoutIsTerminal = func(io.Writer) bool { return isTerm }
+	return func() { usageStdoutIsTerminal = prev }
+}
+
+// D2.9-16: current == previous → "= stable", no increase color.
+func TestD2_9_16_StableNoIncreaseColor(t *testing.T) {
+	restore := withFakeTerminal(t, true)
+	defer restore()
+	act := trendActivityForFormatTests()
+	cell := act.Trend.Categories["nonzero_exit"]
+	sym, word := usageTrendSymbolWord(cell, "high", true)
+	if sym != "=" || word != "stable" {
+		t.Fatalf("D2.9-16 got %q %q, want = stable", sym, word)
+	}
+	colored := usageTrendColor(sym+" "+word, "nonzero_exit", cell, "high")
+	if strings.Contains(colored, "\x1b[31m") || strings.Contains(colored, "\x1b[33m") {
+		t.Fatalf("D2.9-16 stable must not use increase colors: %q", colored)
+	}
+	if !strings.Contains(colored, "\x1b[2m") {
+		t.Fatalf("D2.9-16 stable should be dim: %q", colored)
+	}
+}
+
+// D2.9-17: unicode vs ascii — same line lengths; only bar/symbol glyphs change.
+func TestD2_9_17_UnicodeAsciiSameLength(t *testing.T) {
+	act := trendActivityForFormatTests()
+	uni := formatUsageActivityStyled(act, true, nil, nil)
+	ascii := formatUsageActivityStyled(act, false, nil, nil)
+	uniLines := strings.Split(uni, "\n")
+	asciiLines := strings.Split(ascii, "\n")
+	if len(uniLines) != len(asciiLines) {
+		t.Fatalf("D2.9-17 line count uni=%d ascii=%d", len(uniLines), len(asciiLines))
+	}
+	for i := range uniLines {
+		if utf8.RuneCountInString(uniLines[i]) != utf8.RuneCountInString(asciiLines[i]) {
+			t.Fatalf("D2.9-17 line %d rune length uni=%d ascii=%d\nuni=%q\nascii=%q",
+				i, utf8.RuneCountInString(uniLines[i]), utf8.RuneCountInString(asciiLines[i]), uniLines[i], asciiLines[i])
+		}
+	}
+	if !strings.Contains(uni, "\u25b2") && !strings.Contains(uni, "\u25bc") && !strings.Contains(uni, "=") {
+		t.Fatal("D2.9-17 unicode output missing trend glyphs")
+	}
+	if strings.Contains(ascii, "\u25b2") || strings.Contains(ascii, "\u2591") {
+		t.Fatal("D2.9-17 ascii output must not contain unicode trend/bar glyphs")
+	}
+}
+
+// D2.9-18: non-terminal / NO_COLOR / TERM=dumb → no ANSI escapes.
+func TestD2_9_18_NoColorWhenNotTerminal(t *testing.T) {
+	act := trendActivityForFormatTests()
+	fakeFile, err := os.CreateTemp(t.TempDir(), "ttyfake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fakeFile.Close()
+
+	getenvColor := func(k string) string {
+		switch k {
+		case "TERM":
+			return "xterm"
+		case "NO_COLOR":
+			return ""
+		default:
+			return ""
+		}
+	}
+
+	restore := withFakeTerminal(t, false)
+	out := formatUsageActivityStyled(act, true, getenvColor, fakeFile)
+	restore()
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("D2.9-18 buffer/non-terminal must not contain escapes: %q", out)
+	}
+
+	restore = withFakeTerminal(t, true)
+	out = formatUsageActivityStyled(act, true, func(k string) string {
+		if k == "NO_COLOR" {
+			return "1"
+		}
+		if k == "TERM" {
+			return "xterm"
+		}
+		return ""
+	}, fakeFile)
+	restore()
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("D2.9-18 NO_COLOR=1 must not contain escapes")
+	}
+
+	restore = withFakeTerminal(t, true)
+	out = formatUsageActivityStyled(act, true, func(k string) string {
+		if k == "TERM" {
+			return "dumb"
+		}
+		return ""
+	}, fakeFile)
+	restore()
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("D2.9-18 TERM=dumb must not contain escapes")
+	}
+}
+
+// D2.9-19: fake terminal + color → only 16-color escapes; stripping equals B&W.
+func TestD2_9_19_SixteenColorLayer(t *testing.T) {
+	restore := withFakeTerminal(t, true)
+	defer restore()
+	act := trendActivityForFormatTests()
+	fakeFile, err := os.CreateTemp(t.TempDir(), "ttyfake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fakeFile.Close()
+	getenv := func(k string) string {
+		switch k {
+		case "TERM":
+			return "xterm"
+		case "LANG":
+			return "en_US.UTF-8"
+		case "NO_COLOR":
+			return ""
+		default:
+			return ""
+		}
+	}
+	colored := formatUsageActivityStyled(act, true, getenv, fakeFile)
+	bw := formatUsageActivityStyled(act, true, func(string) string { return "" }, nil)
+	if !strings.Contains(colored, "\x1b[31m") || !strings.Contains(colored, "\x1b[32m") ||
+		!strings.Contains(colored, "\x1b[33m") || !strings.Contains(colored, "\x1b[2m") ||
+		!strings.Contains(colored, "\x1b[0m") {
+		t.Fatalf("D2.9-19 missing expected 16-color escapes:\n%s", colored)
+	}
+	stripped := stripANSI(colored)
+	if stripped != bw {
+		t.Fatalf("D2.9-19 stripped color != black-and-white\nstripped:\n%s\nbw:\n%s", stripped, bw)
+	}
+	// No unexpected CSI families (truecolor / 256 / bold-only).
+	for _, bad := range []string{"\x1b[38;", "\x1b[48;", "\x1b[1m"} {
+		if strings.Contains(colored, bad) {
+			t.Fatalf("D2.9-19 unexpected escape %q", bad)
+		}
+	}
+}
+
+// D2.9-20: LANG=C no UTF-8 bytes; color on fake terminal still ASCII-only payload.
+func TestD2_9_20_ASCIILayerNoHighBytes(t *testing.T) {
+	act := trendActivityForFormatTests()
+	out := formatUsageActivityStyled(act, false, nil, nil)
+	for i := 0; i < len(out); i++ {
+		if out[i] >= 0x80 {
+			t.Fatalf("D2.9-20 non-terminal ascii has byte >=0x80 at %d", i)
+		}
+		if out[i] == '\x1b' {
+			t.Fatal("D2.9-20 non-terminal ascii must not contain escapes")
+		}
+	}
+	restore := withFakeTerminal(t, true)
+	defer restore()
+	fakeFile, err := os.CreateTemp(t.TempDir(), "ttyfake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fakeFile.Close()
+	colored := formatUsageActivityStyled(act, false, func(k string) string {
+		if k == "TERM" {
+			return "xterm"
+		}
+		return ""
+	}, fakeFile)
+	if !strings.Contains(colored, "\x1b[") {
+		t.Fatal("D2.9-20 colored ascii should contain 16-color escapes")
+	}
+	stripped := stripANSI(colored)
+	for i := 0; i < len(stripped); i++ {
+		if stripped[i] >= 0x80 {
+			t.Fatalf("D2.9-20 stripped colored ascii has byte >=0x80 at %d", i)
+		}
+	}
+	bw := formatUsageActivityStyled(act, false, nil, nil)
+	if stripped != bw {
+		t.Fatalf("D2.9-20 stripped colored ascii != bw")
+	}
+}
+
