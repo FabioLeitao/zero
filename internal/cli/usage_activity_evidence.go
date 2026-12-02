@@ -130,19 +130,15 @@ func usageActivityBar(n, max int, unicode bool, width int) string {
 	if n <= 0 || max <= 0 {
 		return strings.Repeat(" ", width)
 	}
-	var b strings.Builder
-	for i := 0; i < width; i++ {
-		level := (4*(i+1)*n + max - 1) / max
-		if level > 4 {
-			level = 4
-		}
-		if level <= 0 {
-			b.WriteByte(' ')
-			continue
-		}
-		b.WriteString(glyphs[level-1])
+	// Single intensity for the whole bar (docs/desenho/2.9.md): (4n+max-1)/max.
+	level := (4*n + max - 1) / max
+	if level > 4 {
+		level = 4
 	}
-	return b.String()
+	if level <= 0 {
+		return strings.Repeat(" ", width)
+	}
+	return strings.Repeat(glyphs[level-1], width)
 }
 
 func usageTrendSymbolWord(cell usage.ActivityTrendCell, confidence string, unicode bool) (string, string) {

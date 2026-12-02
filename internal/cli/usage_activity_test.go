@@ -795,3 +795,15 @@ func TestD2_9_20_ASCIILayerNoHighBytes(t *testing.T) {
 	}
 }
 
+// D2.9-17 companion: bar uses single-level formula (4n+max-1)/max.
+func TestD2_9_BarSingleLevelFormula(t *testing.T) {
+	bar := usageActivityBar(8, 16, false, 16)
+	// level = (4*8+16-1)/16 = 47/16 = 2 → glyph '+'
+	want := strings.Repeat("+", 16)
+	if bar != want {
+		t.Fatalf("bar n=max/2 = %q, want %q (single level, not 15/16 filled)", bar, want)
+	}
+	if usageActivityBar(0, 16, false, 16) != strings.Repeat(" ", 16) {
+		t.Fatal("n==0 must be spaces")
+	}
+}
