@@ -115,26 +115,6 @@ func (c *ActivityToolCategories) add(cat ActivityToolCategory) {
 	}
 }
 
-func toolStatusBucket(status string, payloadOK bool) (ok, err, unknown bool) {
-	if !payloadOK {
-		return false, false, true
-	}
-	lower := strings.ToLower(strings.TrimSpace(status))
-	switch lower {
-	case "ok":
-		return true, false, false
-	case "":
-		return false, false, true
-	case "error", "failed":
-		return false, true, false
-	default:
-		if strings.HasPrefix(lower, "failed") {
-			return false, true, false
-		}
-		return false, false, true
-	}
-}
-
 func toolResultPayloadHasMetaKey(payload []byte) bool {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(payload, &obj) != nil {
