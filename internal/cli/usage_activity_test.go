@@ -408,9 +408,9 @@ func TestD2_6_20_usageActivityUnicode(t *testing.T) {
 	if usageActivityUnicode(localeOnly(map[string]string{"LANG": "en_US.ISO-8859-1"})) {
 		t.Error("D2.6-20 LANG=en_US.ISO-8859-1 should return false")
 	}
-	// NO_COLOR disables Unicode glyphs even with UTF-8 locale
-	if usageActivityUnicode(localeOnly(map[string]string{"LANG": "C.UTF-8", "NO_COLOR": "1"})) {
-		t.Error("D2.6-20 NO_COLOR=1 should return false")
+	// NO_COLOR must NOT disable Unicode glyphs (R19/R21): color layer is separate.
+	if !usageActivityUnicode(localeOnly(map[string]string{"LANG": "C.UTF-8", "NO_COLOR": "1"})) {
+		t.Error("D2.6-20 NO_COLOR=1 with C.UTF-8 should still return true for unicode")
 	}
 	// LANG="  " with WT_SESSION -> true (only whitespace counts as absent, WT_SESSION takes over)
 	if !usageActivityUnicode(func(key string) string {

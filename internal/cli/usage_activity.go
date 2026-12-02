@@ -16,9 +16,8 @@ func usageActivityUnicode(getenv func(string) string) bool {
 	if getenv == nil {
 		return false
 	}
-	if strings.TrimSpace(getenv("NO_COLOR")) != "" {
-		return false
-	}
+	// NO_COLOR controls the color layer only (R21). Unicode glyphs follow
+	// locale / WT_SESSION and must stay independent of NO_COLOR (R19).
 	for _, key := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
 		value := strings.TrimSpace(getenv(key))
 		if value != "" {
