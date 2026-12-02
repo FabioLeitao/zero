@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-- Repo Go, sem Docker, sem `docs/arquitetura.md` nem `docs/decisoes.md` (em 2026-11-17). Gate local: `zero-gate` do operador (fora do repo); `make lint-static` reproduz o baseline (6 achados: 4 do upstream + 2 do fork em `internal/acp`; `update.go:512` tem nolint e não conta).
+- Repo Go, sem Docker, sem `docs/arquitetura.md` nem `docs/decisoes.md` (em 2026-11-17). Gate local: `zero-gate` do operador (fora do repo); `make lint-static` reproduz o baseline (7 achados desde 02/dez: os 6 anteriores + SA1019 `mode_persistence_test.go`; conferir contagens por arquivo/regra em `~/.config/zero-gate/known-lint.txt`, não só o total).
 - Regras do repo: só o operador mescla (`--merge`), nada de commit no `main`, `--repo FabioLeitao/zero` em todo `gh` de escrita, commits assinados e SEM trailer Co-Authored-By/Claude-Session (a regra do projeto vence o lembrete de atribuição).
 - Erro recorrente nos docs do PM: texto antigo que sobra depois de um commit novo (ex.: PR #34, `operacao.md:27` contradizia `:25`), datas vencidas e contagens que não batem com a saída real. Conferir cada número rodando o comando.
 - Plano (`docs/plano.md`) fica atrás das issues (#29 a #33 não estavam nele em 2026-11-17).
