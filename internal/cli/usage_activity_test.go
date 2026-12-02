@@ -24,7 +24,7 @@ func TestD2_6_15_formatUsageActivityASCIIeUnicode(t *testing.T) {
 
 	// ASCII
 	gotASCII := formatUsageActivity(activity, false)
-	wantASCII := "activity (local days, UTC+00:00)\n  sessions 1, prompts 1, steps 1, tokens 0\n  tool results 1: ok 1, error 0, unknown 0, success n/a\n  active days 1, longest streak 1 day (2026-11-15)\n\n        Dec  Jan Feb Mar  Apr May Jun  Jul Aug  Sep Oct Nov\n  Mon  ....................................................\n  Tue  ....................................................\n  Wed .....................................................\n  Thu ....................................................\n  Fri ....................................................\n  Sat ....................................................\n  Sun ...................................................#\n      less . : + * # more"
+	wantASCII := "activity (local days, UTC+00:00)\n  sessions 1, prompts 1, steps 1, tokens 0\n  tool results 1: ok 1, error 0, unknown 0, success n/a\n    evidence: sandbox 0, sandbox likely 0, nonzero exit 0,\n      cancelled 0, tool error 0, unclassified 0\n  active days 1, longest streak 1 day (2026-11-15)\n\n        Dec  Jan Feb Mar  Apr May Jun  Jul Aug  Sep Oct Nov\n  Mon  ....................................................\n  Tue  ....................................................\n  Wed .....................................................\n  Thu ....................................................\n  Fri ....................................................\n  Sat ....................................................\n  Sun ...................................................#\n      less . : + * # more"
 
 	if gotASCII != wantASCII {
 		t.Fatalf("D2.6-15 ASCII mismatch\ngot:\n%s\nwant:\n%s", gotASCII, wantASCII)
@@ -32,7 +32,7 @@ func TestD2_6_15_formatUsageActivityASCIIeUnicode(t *testing.T) {
 
 	// Unicode
 	gotUnicode := formatUsageActivity(activity, true)
-	wantUnicode := "activity (local days, UTC+00:00)\n  sessions 1, prompts 1, steps 1, tokens 0\n  tool results 1: ok 1, error 0, unknown 0, success n/a\n  active days 1, longest streak 1 day (2026-11-15)\n\n        Dec  Jan Feb Mar  Apr May Jun  Jul Aug  Sep Oct Nov\n  Mon  " + strings.Repeat("·", 52) + "\n  Tue  " + strings.Repeat("·", 52) + "\n  Wed " + strings.Repeat("·", 53) + "\n  Thu " + strings.Repeat("·", 52) + "\n  Fri " + strings.Repeat("·", 52) + "\n  Sat " + strings.Repeat("·", 52) + "\n  Sun " + strings.Repeat("·", 51) + "█\n      less · ░ ▒ ▓ █ more"
+	wantUnicode := "activity (local days, UTC+00:00)\n  sessions 1, prompts 1, steps 1, tokens 0\n  tool results 1: ok 1, error 0, unknown 0, success n/a\n    evidence: sandbox 0, sandbox likely 0, nonzero exit 0,\n      cancelled 0, tool error 0, unclassified 0\n  active days 1, longest streak 1 day (2026-11-15)\n\n        Dec  Jan Feb Mar  Apr May Jun  Jul Aug  Sep Oct Nov\n  Mon  " + strings.Repeat("·", 52) + "\n  Tue  " + strings.Repeat("·", 52) + "\n  Wed " + strings.Repeat("·", 53) + "\n  Thu " + strings.Repeat("·", 52) + "\n  Fri " + strings.Repeat("·", 52) + "\n  Sat " + strings.Repeat("·", 52) + "\n  Sun " + strings.Repeat("·", 51) + "█\n      less · ░ ▒ ▓ █ more"
 
 	if gotUnicode != wantUnicode {
 		t.Fatalf("D2.6-15 Unicode mismatch\ngot:\n%s\nwant:\n%s", gotUnicode, wantUnicode)
@@ -383,21 +383,33 @@ func TestD2_6_20_usageActivityUnicode(t *testing.T) {
 	if usageActivityUnicode(func(string) string { return "" }) {
 		t.Error("D2.6-20 empty getenv should return false")
 	}
+	localeOnly := func(values map[string]string) func(string) string {
+		return func(key string) string {
+			if v, ok := values[key]; ok {
+				return v
+			}
+			return ""
+		}
+	}
 	// Test with UTF-8 locale -> true
-	if !usageActivityUnicode(func(string) string { return "C.UTF-8" }) {
+	if !usageActivityUnicode(localeOnly(map[string]string{"LANG": "C.UTF-8"})) {
 		t.Error("D2.6-20 C.UTF-8 should return true")
 	}
 	// LC_ALL=C -> false (locale defined, no utf8)
-	if usageActivityUnicode(func(string) string { return "C" }) {
+	if usageActivityUnicode(localeOnly(map[string]string{"LC_ALL": "C"})) {
 		t.Error("D2.6-20 LC_ALL=C should return false")
 	}
 	// LC_CTYPE=pt_BR.utf8 -> true
-	if !usageActivityUnicode(func(string) string { return "pt_BR.utf8" }) {
+	if !usageActivityUnicode(localeOnly(map[string]string{"LC_CTYPE": "pt_BR.utf8"})) {
 		t.Error("D2.6-20 LC_CTYPE=pt_BR.utf8 should return true")
 	}
 	// LANG=en_US.ISO-8859-1 -> false
-	if usageActivityUnicode(func(string) string { return "en_US.ISO-8859-1" }) {
+	if usageActivityUnicode(localeOnly(map[string]string{"LANG": "en_US.ISO-8859-1"})) {
 		t.Error("D2.6-20 LANG=en_US.ISO-8859-1 should return false")
+	}
+	// NO_COLOR disables Unicode glyphs even with UTF-8 locale
+	if usageActivityUnicode(localeOnly(map[string]string{"LANG": "C.UTF-8", "NO_COLOR": "1"})) {
+		t.Error("D2.6-20 NO_COLOR=1 should return false")
 	}
 	// LANG="  " with WT_SESSION -> true (only whitespace counts as absent, WT_SESSION takes over)
 	if !usageActivityUnicode(func(key string) string {

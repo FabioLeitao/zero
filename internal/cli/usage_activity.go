@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -17,6 +16,9 @@ func usageActivityUnicode(getenv func(string) string) bool {
 	if getenv == nil {
 		return false
 	}
+	if strings.TrimSpace(getenv("NO_COLOR")) != "" {
+		return false
+	}
 	for _, key := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
 		value := strings.TrimSpace(getenv(key))
 		if value != "" {
@@ -25,35 +27,6 @@ func usageActivityUnicode(getenv func(string) string) bool {
 		}
 	}
 	return strings.TrimSpace(getenv("WT_SESSION")) != ""
-}
-
-func formatUsageActivity(activity usage.Activity, unicode bool) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "activity (local days, UTC%s)\n", activity.UTCOffset)
-	if activity.Prompts+activity.Steps+activity.Tools.Results == 0 {
-		b.WriteString("  no activity in the selected range")
-		return b.String()
-	}
-	fmt.Fprintf(&b, "  sessions %d, prompts %d, steps %d, tokens %s\n", activity.Sessions, activity.Prompts, activity.Steps, groupThousands(activity.TotalTokens))
-	success := "n/a"
-	if activity.Tools.SuccessPerMille != nil {
-		success = fmt.Sprintf("%d.%d%%", *activity.Tools.SuccessPerMille/10, *activity.Tools.SuccessPerMille%10)
-	}
-	fmt.Fprintf(&b, "  tool results %d: ok %d, error %d, unknown %d, success %s\n", activity.Tools.Results, activity.Tools.OK, activity.Tools.Error, activity.Tools.Unknown, success)
-	switch activity.LongestStreak.Days {
-	case 0:
-		fmt.Fprintf(&b, "  active days %d, longest streak 0 days\n", activity.ActiveDays)
-	case 1:
-		fmt.Fprintf(&b, "  active days %d, longest streak 1 day (%s)\n", activity.ActiveDays, activity.LongestStreak.From)
-	default:
-		fmt.Fprintf(&b, "  active days %d, longest streak %d days (%s to %s)\n", activity.ActiveDays, activity.LongestStreak.Days, activity.LongestStreak.From, activity.LongestStreak.To)
-	}
-	if activity.UndatedEvents+activity.UnreadablePayloads > 0 {
-		fmt.Fprintf(&b, "  undated events %d, unreadable payloads %d\n", activity.UndatedEvents, activity.UnreadablePayloads)
-	}
-	b.WriteString("\n")
-	b.WriteString(formatHeatmap(activity, unicode))
-	return b.String()
 }
 
 func formatHeatmap(activity usage.Activity, unicode bool) string {

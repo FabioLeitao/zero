@@ -111,11 +111,13 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		return exitSuccess
 	}
 
-	set, err := collectUsageData(deps.newSessionStore(), options.sessionID)
+	set, err := collectUsageDataFromEnv(deps.newSessionStore(), options.sessionID, deps.getenv)
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	since := usageSinceCutoff(options, deps)
+	allEvents := set.events
+	reportNow := usageNowForEvents(deps, allEvents)
+	since := usageSinceCutoffAt(options, reportNow)
 	events := filterEventsSince(set.events, since)
 
 	// The net-LOC column is best-effort garnish on a token report: outside a
@@ -139,7 +141,7 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	if err != nil {
 		return writeAppError(stderr, err.Error(), exitCrash)
 	}
-	activity := usage.BuildActivity(events, usage.ActivityOptions{Now: deps.now(), Since: since})
+	activity := usage.BuildActivity(events, usage.ActivityOptions{Now: reportNow, Since: since, AllEvents: allEvents})
 
 	if options.json {
 		if err := writePrettyJSON(stdout, usageReportWithActivity{Report: report, Activity: activity}); err != nil {
@@ -147,7 +149,7 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		}
 		return exitSuccess
 	}
-	text := FormatReport(report, diff.Insertions, diff.Deletions) + "\n\n" + formatUsageActivity(activity, usageActivityUnicode(deps.getenv))
+	text := FormatReport(report, diff.Insertions, diff.Deletions) + "\n\n" + formatUsageActivityStyled(activity, usageActivityUnicode(deps.getenv), deps.getenv, stdout)
 	if _, err := fmt.Fprintln(stdout, text); err != nil {
 		return exitCrash
 	}
@@ -158,11 +160,15 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 // explicit --since wins; otherwise --days N derives a cutoff relative to the
 // injected clock. An empty result means "no lower bound".
 func usageSinceCutoff(options usageOptions, deps appDeps) string {
+	return usageSinceCutoffAt(options, deps.now())
+}
+
+func usageSinceCutoffAt(options usageOptions, now time.Time) string {
 	if strings.TrimSpace(options.since) != "" {
 		return options.since
 	}
 	if options.days > 0 {
-		cutoff := deps.now().UTC().AddDate(0, 0, -(options.days - 1))
+		cutoff := now.UTC().AddDate(0, 0, -(options.days - 1))
 		return cutoff.Format("2006-01-02")
 	}
 	return ""
@@ -323,7 +329,7 @@ func groupThousands(value int) string {
 }
 
 func writeUsageHelp(w io.Writer) error {
-	_, err := fmt.Fprint(w, `Usage:
+	text := fmt.Sprintf(`Usage:
   zero usage report [flags]
 
 Summarizes token usage and reconstructed (estimated) cost from persisted local
@@ -339,7 +345,11 @@ Flags:
 Cost is reconstructed from session model metadata and is an estimate; net LOC
 is a working-tree diff proxy and is labeled as an estimate.
 The report ends with an activity summary (sessions, prompts, steps, tool
-results, active days, streak and a heatmap) in the local time zone.
-`)
+results, non-ok tool evidence by category, optional trend versus the
+previous period, active days, streak and a heatmap) in the local time zone.
+Trend confidence uses at least %d tool results per window and at most %d
+per-mille unclassified in either window (ADR 2.9-D).
+`, usage.ActivityTrendMinResults, usage.ActivityTrendUnclassifiedMax)
+	_, err := fmt.Fprint(w, text)
 	return err
 }
