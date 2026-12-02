@@ -14,6 +14,17 @@ func meta(m map[string]string) map[string]string {
 	return m
 }
 
+func TestD2_9_22_OutputWordMetaDoesNotClassify(t *testing.T) {
+	payload := `{"status":"error","output":"retrieved meta field from logs but no structured meta"}`
+	events := []sessions.Event{
+		activityEvent("s", "tool_result", "2026-11-18T10:00:00Z", payload),
+	}
+	activity := BuildActivity(events, ActivityOptions{Now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)})
+	if activity.ToolEvidence.Unclassified != 1 || activity.ToolEvidence.ToolError != 0 {
+		t.Fatalf("evidence = %+v, want unclassified=1 toolError=0", activity.ToolEvidence)
+	}
+}
+
 func TestD2_9_TrendMatchesToolEvidenceWithoutMeta(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	all := []sessions.Event{

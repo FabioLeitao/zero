@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"bytes"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -136,6 +135,15 @@ func toolStatusBucket(status string, payloadOK bool) (ok, err, unknown bool) {
 	}
 }
 
+func toolResultPayloadHasMetaKey(payload []byte) bool {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(payload, &obj) != nil {
+		return false
+	}
+	_, ok := obj["meta"]
+	return ok
+}
+
 func perMille(n, total int) int {
 	if total <= 0 {
 		return 0
@@ -163,7 +171,7 @@ func accumulateToolEvidence(event sessions.Event, out *ActivityToolCategories) {
 	case "":
 		out.Unclassified++
 	default:
-		if payload.Meta == nil && !bytes.Contains(event.Payload, []byte(`"meta"`)) {
+		if !toolResultPayloadHasMetaKey(event.Payload) {
 			out.Unclassified++
 			return
 		}
