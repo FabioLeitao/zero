@@ -113,7 +113,7 @@ func TestD2_9_9_UnclassifiedUnknownStatus(t *testing.T) {
 		activityEvent("s", "tool_result", "2026-11-18T10:00:00Z", `{"status":"weird"}`),
 	}
 	got := BuildActivity(events, ActivityOptions{Now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)})
-	if got.Tools.Unknown != 1 || got.ToolEvidence.Unclassified != 1 {
+	if got.Tools.Error != 1 || got.Tools.Unknown != 0 || got.ToolEvidence.Unclassified != 1 {
 		t.Fatalf("unknown status counts: tools=%+v evidence=%+v", got.Tools, got.ToolEvidence)
 	}
 	if classifyToolResult("weird", nil) != ToolUnclassified {
