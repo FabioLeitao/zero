@@ -707,50 +707,65 @@ func TestA29_8_JsonNoColorOrEscape(t *testing.T) {
 	}
 }
 
-// TestA29_9_317SessionsReprocess covers A2.9-9:
-// Reprocess 317 sessions from 18-19 Nov (issue sample); sum of six categories
-// equals 167 errors; unclassified appears explicitly.
-func TestA29_9_317SessionsReprocess(t *testing.T) {
+// TestA29_9_BroadFixtureEvidenceCloses covers the mechanical half of A2.9-9
+// with a broad synthetic fixture (many sessions / mixed categories).
+// The operator's real 317-session sample from 18–19/nov was not accessible in
+// this checkout after two location attempts; full reprocess of that sample is
+// declared as a follow-up task in PR #75 (Desvios / impedimento B5).
+func TestA29_9_BroadFixtureEvidenceCloses(t *testing.T) {
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
 	ws := TempWorkspace(t)
 
-	// This test would use the actual 317 session sample from the issue
-	// For now, we create a representative sample
 	eventsPath := filepath.Join(ws, "events.jsonl")
 	events := []map[string]interface{}{}
-	// Simulate 167 errors across categories
+	// Broad fixture: 200 non-ok results across six categories + 50 ok.
 	categories := []struct {
-		name  string
-		count int
-		meta  map[string]string
+		name   string
+		count  int
+		meta   map[string]string
+		status string
 	}{
-		{"sandboxPolicy", 30, map[string]string{"policy_refusal": "sandbox_denied"}},
-		{"sandboxLikely", 20, map[string]string{"sandbox_likely_denied": "true"}},
-		{"nonzeroExit", 50, map[string]string{"exit_code": "1"}},
-		{"cancelled", 10, map[string]string{"interrupted": "true"}},
-		{"toolError", 30, map[string]string{}},
-		{"unclassified", 27, map[string]string{}}, // total 167
+		{"sandboxPolicy", 40, map[string]string{"policy_refusal": "sandbox_denied"}, "error"},
+		{"sandboxLikely", 25, map[string]string{"sandbox_likely_denied": "true"}, "error"},
+		{"nonzeroExit", 60, map[string]string{"exit_code": "1"}, "error"},
+		{"cancelled", 15, map[string]string{"interrupted": "true"}, "error"},
+		{"toolError", 35, map[string]string{}, "error"},
+		{"unclassified", 25, map[string]string{}, "weird"},
 	}
 
 	id := 0
+	for s := 0; s < 50; s++ {
+		events = append(events, map[string]interface{}{
+			"type": "tool_result", "session_id": fmt.Sprintf("sess-%d", s%40),
+			"toolCallId": fmt.Sprintf("ok-%d", id), "name": "bash",
+			"status": "ok", "output": "", "meta": map[string]string{},
+			"created_at": "2026-11-18T10:00:00Z",
+		})
+		id++
+	}
 	for _, cat := range categories {
 		for i := 0; i < cat.count; i++ {
-			status := "error"
-			if cat.name == "unclassified" {
-				status = "weird"
-			}
-			events = append(events, map[string]interface{}{
-				"type":       "tool_result",
-				"session_id": "sess-317",
-				"toolCallId": fmt.Sprintf("call-317-%d", id),
-				"name":       "bash",
-				"status":     status,
-				"output":     "",
-				"meta":       cat.meta,
+			meta := cat.meta
+			ev := map[string]interface{}{
+				"type": "tool_result", "session_id": fmt.Sprintf("sess-%d", id%40),
+				"toolCallId": fmt.Sprintf("call-%d", id), "name": "bash",
+				"status": cat.status, "output": "do-not-read",
 				"created_at": "2026-11-18T10:00:00Z",
-			})
+			}
+			if len(meta) > 0 || cat.name != "unclassified" && cat.name != "toolError" {
+				ev["meta"] = meta
+			} else if cat.name == "toolError" {
+				ev["meta"] = map[string]string{}
+			}
+			// unclassified: omit meta key entirely
+			if cat.name != "unclassified" {
+				if _, ok := ev["meta"]; !ok {
+					ev["meta"] = map[string]string{}
+				}
+			}
+			events = append(events, ev)
 			id++
 		}
 	}
@@ -788,12 +803,12 @@ func TestA29_9_317SessionsReprocess(t *testing.T) {
 	errorCount := tools["error"].(float64)
 	unknownCount := tools["unknown"].(float64)
 
-	// Sum of six categories should equal error + unknown
 	if sum != errorCount+unknownCount {
 		t.Errorf("sum categories (%.0f) != error+unknown (%.0f)", sum, errorCount+unknownCount)
 	}
-
-	// Unclassified should appear explicitly
+	if sum != 200 {
+		t.Errorf("broad fixture expected 200 non-ok categorized, got %.0f evidence=%v", sum, toolEvidence)
+	}
 	if toolEvidence["unclassified"].(float64) == 0 {
 		t.Error("unclassified should appear explicitly (not zero)")
 	}
