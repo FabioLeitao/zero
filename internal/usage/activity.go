@@ -166,28 +166,23 @@ func BuildActivity(events []sessions.Event, opts ActivityOptions) Activity {
 				out.Tools.Unknown++
 				out.ToolEvidence.Unclassified++
 			} else {
-				ok, isErr, unknown := toolStatusBucket(payload.Status, true)
-				switch {
-				case ok:
+				// Tools buckets stay exactly as in task 2.6 (I4); evidence is separate.
+				switch strings.ToLower(strings.TrimSpace(payload.Status)) {
+				case "ok":
 					out.Tools.OK++
-				case unknown:
+				case "":
 					out.Tools.Unknown++
 					out.ToolEvidence.Unclassified++
-				case isErr:
+				default:
 					out.Tools.Error++
 					if payload.Meta == nil && !bytes.Contains(event.Payload, []byte(`"meta"`)) {
 						out.ToolEvidence.Unclassified++
 					} else {
 						cat := classifyToolResult(payload.Status, payload.Meta)
-						if cat == "" {
-							out.ToolEvidence.ToolError++
-						} else {
+						if cat != "" {
 							out.ToolEvidence.add(cat)
 						}
 					}
-				default:
-					out.Tools.Unknown++
-					out.ToolEvidence.Unclassified++
 				}
 			}
 			if dated {
