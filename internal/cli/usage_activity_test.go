@@ -564,17 +564,17 @@ func TestD2_6_22c_sinceWithBadDates(t *testing.T) {
 
 func trendActivityForFormatTests() usage.Activity {
 	return usage.Activity{
-		UTCOffset:    "+00:00",
-		HeatmapFrom:  "2026-11-18",
-		HeatmapTo:    "2026-11-18",
-		Sessions:     1,
-		Prompts:      1,
-		Steps:        1,
-		Tools:        usage.ActivityTools{Results: 40, OK: 20, Error: 20, Unknown: 0},
-		ToolEvidence: usage.ActivityToolCategories{NonzeroExit: 10, ToolError: 6, Unclassified: 4},
-		ActiveDays:   1,
+		UTCOffset:     "+00:00",
+		HeatmapFrom:   "2026-11-18",
+		HeatmapTo:     "2026-11-18",
+		Sessions:      1,
+		Prompts:       1,
+		Steps:         1,
+		Tools:         usage.ActivityTools{Results: 40, OK: 20, Error: 20, Unknown: 0},
+		ToolEvidence:  usage.ActivityToolCategories{NonzeroExit: 10, ToolError: 6, Unclassified: 4},
+		ActiveDays:    1,
 		LongestStreak: usage.ActivityStreak{Days: 1, From: "2026-11-18", To: "2026-11-18"},
-		Days:         []usage.ActivityDay{{Date: "2026-11-18", Events: 1, Prompts: 1, Steps: 1, ToolResults: 1}},
+		Days:          []usage.ActivityDay{{Date: "2026-11-18", Events: 1, Prompts: 1, Steps: 1, ToolResults: 1}},
 		Trend: &usage.ActivityTrend{
 			From: "2026-11-17", To: "2026-11-18", PreviousFrom: "2026-11-15", PreviousTo: "2026-11-16",
 			Confidence: "high",
