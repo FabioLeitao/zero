@@ -13,24 +13,71 @@ import (
 const ActivityHeatmapDays = 365
 
 type ActivityOptions struct {
-	Now   time.Time
-	Since string
+	Now       time.Time
+	Since     string
+	AllEvents []sessions.Event // optional; trend only, never current counts
+}
+
+type ActivityToolCategory string
+
+const (
+	ToolSandboxPolicy ActivityToolCategory = "sandbox_policy"
+	ToolSandboxLikely ActivityToolCategory = "sandbox_likely"
+	ToolNonzeroExit   ActivityToolCategory = "nonzero_exit"
+	ToolCancelled     ActivityToolCategory = "cancelled"
+	ToolToolError     ActivityToolCategory = "tool_error"
+	ToolUnclassified  ActivityToolCategory = "unclassified"
+)
+
+// Confidence thresholds for activity trend (ADR 2.9-D). Declared in usage help.
+const (
+	ActivityTrendMinResults      = 20
+	ActivityTrendUnclassifiedMax = 200 // per-mille
+)
+
+type ActivityToolCategories struct {
+	SandboxPolicy int `json:"sandboxPolicy"`
+	SandboxLikely int `json:"sandboxLikely"`
+	NonzeroExit   int `json:"nonzeroExit"`
+	Cancelled     int `json:"cancelled"`
+	ToolError     int `json:"toolError"`
+	Unclassified  int `json:"unclassified"`
+}
+
+type ActivityTrend struct {
+	From         string                       `json:"from"`
+	To           string                       `json:"to"`
+	PreviousFrom string                       `json:"previousFrom"`
+	PreviousTo   string                       `json:"previousTo"`
+	Confidence   string                       `json:"confidence"` // "high" or "low"
+	Categories   map[string]ActivityTrendCell `json:"categories"`
+}
+
+type ActivityTrendCell struct {
+	Current          int `json:"current"`
+	Previous         int `json:"previous"`
+	Delta            int `json:"delta"`
+	CurrentPerMille  int `json:"currentPerMille"`
+	PreviousPerMille int `json:"previousPerMille"`
+	DeltaPerMille    int `json:"deltaPerMille"`
 }
 
 type Activity struct {
-	UTCOffset          string         `json:"utcOffset"`
-	HeatmapFrom        string         `json:"heatmapFrom"`
-	HeatmapTo          string         `json:"heatmapTo"`
-	Sessions           int            `json:"sessions"`
-	Prompts            int            `json:"prompts"`
-	Steps              int            `json:"steps"`
-	TotalTokens        int            `json:"totalTokens"`
-	Tools              ActivityTools  `json:"tools"`
-	ActiveDays         int            `json:"activeDays"`
-	LongestStreak      ActivityStreak `json:"longestStreak"`
-	UndatedEvents      int            `json:"undatedEvents"`
-	UnreadablePayloads int            `json:"unreadablePayloads"`
-	Days               []ActivityDay  `json:"days"`
+	UTCOffset          string                 `json:"utcOffset"`
+	HeatmapFrom        string                 `json:"heatmapFrom"`
+	HeatmapTo          string                 `json:"heatmapTo"`
+	Sessions           int                    `json:"sessions"`
+	Prompts            int                    `json:"prompts"`
+	Steps              int                    `json:"steps"`
+	TotalTokens        int                    `json:"totalTokens"`
+	Tools              ActivityTools          `json:"tools"`
+	ToolEvidence       ActivityToolCategories `json:"toolEvidence"`
+	Trend              *ActivityTrend         `json:"trend,omitempty"`
+	ActiveDays         int                    `json:"activeDays"`
+	LongestStreak      ActivityStreak         `json:"longestStreak"`
+	UndatedEvents      int                    `json:"undatedEvents"`
+	UnreadablePayloads int                    `json:"unreadablePayloads"`
+	Days               []ActivityDay          `json:"days"`
 }
 
 type ActivityTools struct {
@@ -113,14 +160,13 @@ func BuildActivity(events []sessions.Event, opts ActivityOptions) Activity {
 		case sessions.EventToolResult:
 			activityEvent = true
 			out.Tools.Results++
-			var payload struct {
-				Status string `json:"status"`
-			}
+			var payload toolResultPayload
 			if !validObjectPayload(event.Payload) || json.Unmarshal(event.Payload, &payload) != nil {
 				out.UnreadablePayloads++
 				out.Tools.Unknown++
 			} else {
-				switch strings.ToLower(payload.Status) {
+				// Tools buckets stay exactly as in task 2.6 (I4); evidence is separate.
+				switch strings.ToLower(strings.TrimSpace(payload.Status)) {
 				case "ok":
 					out.Tools.OK++
 				case "":
@@ -129,6 +175,7 @@ func BuildActivity(events []sessions.Event, opts ActivityOptions) Activity {
 					out.Tools.Error++
 				}
 			}
+			accumulateToolEvidence(event, &out.ToolEvidence)
 			if dated {
 				day.ToolResults++
 			}
@@ -155,6 +202,16 @@ func BuildActivity(events []sessions.Event, opts ActivityOptions) Activity {
 	if n := out.Tools.OK + out.Tools.Error; n > 0 {
 		value := (out.Tools.OK*2000 + n) / (2 * n)
 		out.Tools.SuccessPerMille = &value
+	}
+	if strings.TrimSpace(opts.Since) != "" && len(opts.AllEvents) > 0 {
+		curFrom, curTo, prevFrom, prevTo, ok := activityWindowDaysUTC(opts.Since, opts.Now)
+		if ok {
+			current := eventsInUTCDateRange(events, curFrom, curTo)
+			previous := eventsInUTCDateRange(opts.AllEvents, prevFrom, prevTo)
+			if len(previous) > 0 {
+				out.Trend = buildActivityTrend(current, previous, opts.Since, opts.Now)
+			}
+		}
 	}
 	return out
 }

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Twigpine/zero/internal/providers/providerio"
@@ -273,10 +274,21 @@ func TestStreamCompletionUsesMiniMaxAdaptiveEffort(t *testing.T) {
 		effort := effort
 		t.Run(effort, func(t *testing.T) {
 			t.Parallel()
-			var gotBody map[string]any
+			var (
+				mu        sync.Mutex
+				gotBody   map[string]any
+				decodeErr error
+			)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-					t.Fatalf("decode request body: %v", err)
+				var body map[string]any
+				err := json.NewDecoder(r.Body).Decode(&body)
+				mu.Lock()
+				gotBody = body
+				decodeErr = err
+				mu.Unlock()
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
 				}
 				writeSSEEvent(w, "message_stop", `{"type":"message_stop"}`)
 			}))
@@ -295,19 +307,30 @@ func TestStreamCompletionUsesMiniMaxAdaptiveEffort(t *testing.T) {
 			}
 			drain(stream)
 
-			thinking, ok := gotBody["thinking"].(map[string]any)
+			mu.Lock()
+			body := gotBody
+			err = decodeErr
+			mu.Unlock()
+			if err != nil {
+				t.Fatalf("decode request body: %v", err)
+			}
+			if body == nil {
+				t.Fatal("request body not captured")
+			}
+
+			thinking, ok := body["thinking"].(map[string]any)
 			if !ok || thinking["type"] != "adaptive" {
-				t.Fatalf("thinking = %#v, want adaptive", gotBody["thinking"])
+				t.Fatalf("thinking = %#v, want adaptive", body["thinking"])
 			}
 			if _, ok := thinking["budget_tokens"]; ok {
 				t.Fatalf("MiniMax thinking must not include budget_tokens: %#v", thinking)
 			}
-			outputConfig, ok := gotBody["output_config"].(map[string]any)
+			outputConfig, ok := body["output_config"].(map[string]any)
 			if !ok || outputConfig["effort"] != effort {
-				t.Fatalf("output_config = %#v, want effort %q", gotBody["output_config"], effort)
+				t.Fatalf("output_config = %#v, want effort %q", body["output_config"], effort)
 			}
-			if mt, _ := gotBody["max_tokens"].(float64); int(mt) != 64_000 {
-				t.Fatalf("max_tokens = %#v, want unchanged 64000", gotBody["max_tokens"])
+			if mt, _ := body["max_tokens"].(float64); int(mt) != 64_000 {
+				t.Fatalf("max_tokens = %#v, want unchanged 64000", body["max_tokens"])
 			}
 		})
 	}
