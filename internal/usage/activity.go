@@ -164,7 +164,6 @@ func BuildActivity(events []sessions.Event, opts ActivityOptions) Activity {
 			if !validObjectPayload(event.Payload) || json.Unmarshal(event.Payload, &payload) != nil {
 				out.UnreadablePayloads++
 				out.Tools.Unknown++
-				out.ToolEvidence.Unclassified++
 			} else {
 				// Tools buckets stay exactly as in task 2.6 (I4); evidence is separate.
 				switch strings.ToLower(strings.TrimSpace(payload.Status)) {
@@ -172,19 +171,11 @@ func BuildActivity(events []sessions.Event, opts ActivityOptions) Activity {
 					out.Tools.OK++
 				case "":
 					out.Tools.Unknown++
-					out.ToolEvidence.Unclassified++
 				default:
 					out.Tools.Error++
-					if payload.Meta == nil && !bytes.Contains(event.Payload, []byte(`"meta"`)) {
-						out.ToolEvidence.Unclassified++
-					} else {
-						cat := classifyToolResult(payload.Status, payload.Meta)
-						if cat != "" {
-							out.ToolEvidence.add(cat)
-						}
-					}
 				}
 			}
+			accumulateToolEvidence(event, &out.ToolEvidence)
 			if dated {
 				day.ToolResults++
 			}

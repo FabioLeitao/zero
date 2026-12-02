@@ -14,6 +14,29 @@ func meta(m map[string]string) map[string]string {
 	return m
 }
 
+func TestD2_9_TrendMatchesToolEvidenceWithoutMeta(t *testing.T) {
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	all := []sessions.Event{
+		activityEvent("s", "tool_result", "2026-11-17T10:00:00Z", `{"status":"ok"}`),
+		activityEvent("s", "tool_result", "2026-11-18T10:00:00Z", `{"status":"error","output":"x"}`),
+	}
+	current := filterEventsForTest(all, "2026-11-18")
+	got := BuildActivity(current, ActivityOptions{Now: now, Since: "2026-11-18", AllEvents: all})
+	if got.ToolEvidence.Unclassified != 1 {
+		t.Fatalf("toolEvidence = %+v, want unclassified=1", got.ToolEvidence)
+	}
+	if got.Trend == nil {
+		t.Fatal("expected trend")
+	}
+	cell := got.Trend.Categories["unclassified"]
+	if cell.Current != 1 || cell.Previous != 0 {
+		t.Fatalf("trend unclassified current=%d previous=%d, want 1/0", cell.Current, cell.Previous)
+	}
+	if got.Trend.Categories["tool_error"].Current != 0 {
+		t.Fatalf("trend tool_error current=%d, want 0 for legacy error without meta", got.Trend.Categories["tool_error"].Current)
+	}
+}
+
 func TestD2_9_1_TrendWindowPremise(t *testing.T) {
 	now := time.Date(2026, 11, 18, 15, 0, 0, 0, time.UTC)
 	all := []sessions.Event{

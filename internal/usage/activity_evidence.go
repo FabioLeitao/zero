@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"bytes"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -142,34 +143,40 @@ func perMille(n, total int) int {
 	return (n*1000 + total/2) / total
 }
 
+// accumulateToolEvidence updates categories for one tool_result; same rules as BuildActivity (A2.9-3).
+func accumulateToolEvidence(event sessions.Event, out *ActivityToolCategories) {
+	if event.Type != sessions.EventToolResult {
+		return
+	}
+	if !validObjectPayload(event.Payload) {
+		out.Unclassified++
+		return
+	}
+	var payload toolResultPayload
+	if json.Unmarshal(event.Payload, &payload) != nil {
+		out.Unclassified++
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(payload.Status)) {
+	case "ok":
+		return
+	case "":
+		out.Unclassified++
+	default:
+		if payload.Meta == nil && !bytes.Contains(event.Payload, []byte(`"meta"`)) {
+			out.Unclassified++
+			return
+		}
+		if cat := classifyToolResult(payload.Status, payload.Meta); cat != "" {
+			out.add(cat)
+		}
+	}
+}
+
 func countToolEvidence(events []sessions.Event) ActivityToolCategories {
 	var out ActivityToolCategories
 	for _, event := range events {
-		if event.Type != sessions.EventToolResult {
-			continue
-		}
-		if !validObjectPayload(event.Payload) {
-			out.Unclassified++
-			continue
-		}
-		var payload toolResultPayload
-		if json.Unmarshal(event.Payload, &payload) != nil {
-			out.Unclassified++
-			continue
-		}
-		ok, err, unknown := toolStatusBucket(payload.Status, true)
-		if ok {
-			continue
-		}
-		cat := classifyToolResult(payload.Status, payload.Meta)
-		if cat == "" {
-			continue
-		}
-		if unknown && !err {
-			out.add(ToolUnclassified)
-			continue
-		}
-		out.add(cat)
+		accumulateToolEvidence(event, &out)
 	}
 	return out
 }
