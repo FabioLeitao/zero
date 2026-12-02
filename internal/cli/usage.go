@@ -156,13 +156,9 @@ func runUsage(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 	return exitSuccess
 }
 
-// usageSinceCutoff resolves the inclusive lower-bound date (YYYY-MM-DD). An
-// explicit --since wins; otherwise --days N derives a cutoff relative to the
-// injected clock. An empty result means "no lower bound".
-func usageSinceCutoff(options usageOptions, deps appDeps) string {
-	return usageSinceCutoffAt(options, deps.now())
-}
-
+// usageSinceCutoffAt resolves the inclusive lower-bound date (YYYY-MM-DD). An
+// explicit --since wins; otherwise --days N derives a cutoff relative to now.
+// An empty result means "no lower bound".
 func usageSinceCutoffAt(options usageOptions, now time.Time) string {
 	if strings.TrimSpace(options.since) != "" {
 		return options.since
