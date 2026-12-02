@@ -532,8 +532,8 @@ func TestA29_6_SmallSampleOrHighUnclassified(t *testing.T) {
 		WithDir(ws).
 		Run()
 
-	if !strings.Contains(textCmd.Stdout, "?") && !strings.Contains(textCmd.Stdout, "uncertain") {
-		t.Errorf("text report should show uncertain indicator: %s", textCmd.Stdout)
+	if !strings.Contains(textCmd.Stdout, "? uncertain") {
+		t.Errorf("text report must show the pair %q per category: %s", "? uncertain", textCmd.Stdout)
 	}
 }
 

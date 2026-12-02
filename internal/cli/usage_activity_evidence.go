@@ -179,7 +179,7 @@ func usageTrendColor(symWord, category string, cell usage.ActivityTrendCell, con
 		dim   = "\x1b[2m"
 		reset = "\x1b[0m"
 	)
-	if confidence == "low" || cell.Delta == 0 && confidence == "low" {
+	if confidence == "low" {
 		return dim + symWord + reset
 	}
 	if cell.Delta > 0 {

@@ -276,3 +276,28 @@ func TestD2_9_21_NoEventTextInOutput(t *testing.T) {
 		t.Fatal("output text leaked into activity JSON")
 	}
 }
+
+func TestD2_9_MetaNullIsAbsent(t *testing.T) {
+	events := []sessions.Event{
+		activityEvent("s", "tool_result", "2026-11-18T10:00:00Z", `{"status":"error","meta":null}`),
+	}
+	got := BuildActivity(events, ActivityOptions{Now: time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)})
+	if got.ToolEvidence.Unclassified != 1 || got.ToolEvidence.ToolError != 0 {
+		t.Fatalf("meta:null evidence=%+v, want unclassified=1", got.ToolEvidence)
+	}
+}
+
+func TestD2_9_ExitCodeZeroIsUnclassified(t *testing.T) {
+	if cat := classifyToolResult("error", map[string]string{"exit_code": "0"}); cat != ToolUnclassified {
+		t.Fatalf("exit_code 0 => %q, want unclassified", cat)
+	}
+}
+
+func TestD2_9_MetaBoolTrueRejectsYes(t *testing.T) {
+	if metaBoolTrue(map[string]string{"interrupted": "yes"}, "interrupted") {
+		t.Fatal(`metaBoolTrue must reject "yes" (strconv.ParseBool)`)
+	}
+	if !metaBoolTrue(map[string]string{"interrupted": "true"}, "interrupted") {
+		t.Fatal(`metaBoolTrue must accept "true"`)
+	}
+}

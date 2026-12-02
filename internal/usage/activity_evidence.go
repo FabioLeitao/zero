@@ -43,8 +43,8 @@ func metaBoolTrue(meta map[string]string, key string) bool {
 	if !ok {
 		return false
 	}
-	v = strings.TrimSpace(strings.ToLower(v))
-	return v == "true" || v == "1" || v == "yes"
+	b, err := strconv.ParseBool(strings.TrimSpace(v))
+	return err == nil && b
 }
 
 func hasSandboxDenialSignal(meta map[string]string) bool {
@@ -89,6 +89,10 @@ func classifyToolResult(status string, meta map[string]string) ActivityToolCateg
 			if code == -1 {
 				return ToolToolError
 			}
+			// exit_code 0 with non-ok status is contradictory → unclassified (rule 8).
+			if code == 0 {
+				return ToolUnclassified
+			}
 			return ToolNonzeroExit
 		}
 	}
@@ -120,8 +124,13 @@ func toolResultPayloadHasMetaKey(payload []byte) bool {
 	if json.Unmarshal(payload, &obj) != nil {
 		return false
 	}
-	_, ok := obj["meta"]
-	return ok
+	raw, ok := obj["meta"]
+	if !ok {
+		return false
+	}
+	// Explicit JSON null is absence of meta (A2.9-3), not an empty object.
+	trimmed := strings.TrimSpace(string(raw))
+	return trimmed != "" && trimmed != "null"
 }
 
 func perMille(n, total int) int {
