@@ -351,3 +351,9 @@ fi
 resolved=$(PATH="$PATH" command -v zero || true)
 [[ "$resolved" == "$DEST" ]] || echo "WARNING: \`zero\` in PATH resolves to '$resolved', not $DEST" >&2
 echo "### ZERO_DATABOAR_BUILD_OK" >&2
+
+say "cleanup"
+if [[ -e "$WT" ]]; then
+  git_r worktree remove --force "$WT" 2>/dev/null || rm -rf "$WT"
+  echo "worktree removed: $WT" >&2
+fi
