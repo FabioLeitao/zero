@@ -41,6 +41,16 @@ func TempWorkspace(t *testing.T) string {
 	return ws
 }
 
+// ReportActivity returns the nested activity object from a usage --json report.
+func ReportActivity(t *testing.T, report map[string]interface{}) map[string]interface{} {
+	t.Helper()
+	activity, ok := report["activity"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("activity not found in report: %v", report)
+	}
+	return activity
+}
+
 // Pendente marks a test as pending for the given task ID.
 // The test is skipped with a message that includes the task ID.
 // When the task is implemented, the dev must remove this call.

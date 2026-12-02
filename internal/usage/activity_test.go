@@ -143,7 +143,8 @@ func TestD2_6_2_Referencia(t *testing.T) {
 				return &v
 			}(),
 		},
-		ActiveDays: 3,
+		ToolEvidence: ActivityToolCategories{Unclassified: 1},
+		ActiveDays:   3,
 		LongestStreak: ActivityStreak{
 			Days: 2,
 			From: "2026-11-16",

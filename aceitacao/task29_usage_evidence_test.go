@@ -3,6 +3,7 @@ package aceitacao
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,6 @@ import (
 // toolEvidence with one count in each corresponding category and tools.error + tools.unknown
 // sums to the total.
 func TestA29_1_ToolEvidenceCategories(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -106,7 +106,7 @@ func TestA29_1_ToolEvidenceCategories(t *testing.T) {
 	}
 
 	// Check toolEvidence
-	toolEvidence, ok := report["toolEvidence"].(map[string]interface{})
+	toolEvidence, ok := ReportActivity(t, report)["toolEvidence"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("toolEvidence not found in report: %s", cmd.Stdout)
 	}
@@ -139,7 +139,7 @@ func TestA29_1_ToolEvidenceCategories(t *testing.T) {
 	}
 
 	// Check tools.error + tools.unknown == sum of categories
-	tools := report["tools"].(map[string]interface{})
+	tools := ReportActivity(t, report)["tools"].(map[string]interface{})
 	errorCount := tools["error"].(float64)
 	unknownCount := tools["unknown"].(float64)
 	totalCategories := toolEvidence["sandboxPolicy"].(float64) +
@@ -157,7 +157,6 @@ func TestA29_1_ToolEvidenceCategories(t *testing.T) {
 // TestA29_2_OutputDoesNotClassify covers A2.9-2:
 // Given same events with output changed to "sandbox" text, toolEvidence is identical.
 func TestA29_2_OutputDoesNotClassify(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -212,7 +211,7 @@ func TestA29_2_OutputDoesNotClassify(t *testing.T) {
 		t.Fatalf("parse JSON: %v", err)
 	}
 
-	toolEvidence := report["toolEvidence"].(map[string]interface{})
+	toolEvidence := ReportActivity(t, report)["toolEvidence"].(map[string]interface{})
 	// Both should be nonzeroExit (1), not sandbox
 	if toolEvidence["nonzeroExit"].(float64) != 2 {
 		t.Errorf("expected nonzeroExit=2 (output should not classify), got %v", toolEvidence["nonzeroExit"])
@@ -228,7 +227,6 @@ func TestA29_2_OutputDoesNotClassify(t *testing.T) {
 // TestA29_3_NoMetaUnclassified covers A2.9-3:
 // Event without meta falls into unclassified; not sandbox, not ok; text says "unclassified".
 func TestA29_3_NoMetaUnclassified(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -270,7 +268,7 @@ func TestA29_3_NoMetaUnclassified(t *testing.T) {
 		t.Fatalf("parse JSON: %v", err)
 	}
 
-	toolEvidence := report["toolEvidence"].(map[string]interface{})
+	toolEvidence := ReportActivity(t, report)["toolEvidence"].(map[string]interface{})
 	if toolEvidence["unclassified"].(float64) != 1 {
 		t.Errorf("expected unclassified=1 for event without meta, got %v", toolEvidence["unclassified"])
 	}
@@ -289,7 +287,6 @@ func TestA29_3_NoMetaUnclassified(t *testing.T) {
 // TestA29_4_OldSessionsCompatible covers A2.9-4:
 // Old session file without new keys works; text and --json outputs unchanged in old parts.
 func TestA29_4_OldSessionsCompatible(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -341,7 +338,7 @@ func TestA29_4_OldSessionsCompatible(t *testing.T) {
 	}
 
 	// Should have toolEvidence (new key, additive)
-	if _, ok := report["toolEvidence"]; !ok {
+	if _, ok := ReportActivity(t, report)["toolEvidence"]; !ok {
 		t.Errorf("toolEvidence should be present (additive): %s", jsonCmd.Stdout)
 	}
 
@@ -365,7 +362,6 @@ func TestA29_4_OldSessionsCompatible(t *testing.T) {
 // With --days 2 and sufficient sample, --json trend has six categories with
 // current, previous, delta, per-mille, and confidence.
 func TestA29_5_TrendWithSufficientSample(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -382,7 +378,7 @@ func TestA29_5_TrendWithSufficientSample(t *testing.T) {
 		events = append(events, map[string]interface{}{
 			"type":       "tool_result",
 			"session_id": "sess-curr",
-			"toolCallId": "call-curr-" + string(rune(i)),
+			"toolCallId": fmt.Sprintf("call-curr-%d", i),
 			"name":       "bash",
 			"status":     "error",
 			"output":     "",
@@ -391,13 +387,13 @@ func TestA29_5_TrendWithSufficientSample(t *testing.T) {
 		})
 	}
 
-	// Previous window (Nov 15-16): 10 nonzero_exit events
+	// Previous window (Nov 15-16): 20 nonzero_exit events
 	prevTime := "2026-11-16T10:00:00Z"
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 20; i++ {
 		events = append(events, map[string]interface{}{
 			"type":       "tool_result",
 			"session_id": "sess-prev",
-			"toolCallId": "call-prev-" + string(rune(i)),
+			"toolCallId": fmt.Sprintf("call-prev-%d", i),
 			"name":       "bash",
 			"status":     "error",
 			"output":     "",
@@ -430,7 +426,7 @@ func TestA29_5_TrendWithSufficientSample(t *testing.T) {
 	}
 
 	// Check trend exists
-	trend, ok := report["trend"].(map[string]interface{})
+	trend, ok := ReportActivity(t, report)["trend"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("trend not found in report: %s", cmd.Stdout)
 	}
@@ -467,7 +463,6 @@ func TestA29_5_TrendWithSufficientSample(t *testing.T) {
 // TestA29_6_SmallSampleOrHighUnclassified covers A2.9-6:
 // With small sample or >20% unclassified, indicator is "? uncertain" and no good/bad color.
 func TestA29_6_SmallSampleOrHighUnclassified(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -480,7 +475,7 @@ func TestA29_6_SmallSampleOrHighUnclassified(t *testing.T) {
 		events = append(events, map[string]interface{}{
 			"type":       "tool_result",
 			"session_id": "sess-small",
-			"toolCallId": "call-small-" + string(rune(i)),
+			"toolCallId": fmt.Sprintf("call-small-%d", i),
 			"name":       "bash",
 			"status":     "error",
 			"output":     "",
@@ -493,7 +488,7 @@ func TestA29_6_SmallSampleOrHighUnclassified(t *testing.T) {
 		events = append(events, map[string]interface{}{
 			"type":       "tool_result",
 			"session_id": "sess-prev",
-			"toolCallId": "call-prev-" + string(rune(i)),
+			"toolCallId": fmt.Sprintf("call-prev-%d", i),
 			"name":       "bash",
 			"status":     "error",
 			"output":     "",
@@ -525,7 +520,7 @@ func TestA29_6_SmallSampleOrHighUnclassified(t *testing.T) {
 		t.Fatalf("parse JSON: %v", err)
 	}
 
-	trend := report["trend"].(map[string]interface{})
+	trend := ReportActivity(t, report)["trend"].(map[string]interface{})
 	// Confidence should be low (<20 in current window)
 	if trend["confidence"] != "low" {
 		t.Errorf("expected confidence=low for small sample, got %v", trend["confidence"])
@@ -546,7 +541,6 @@ func TestA29_6_SmallSampleOrHighUnclassified(t *testing.T) {
 // Same data, three runs: pipe with NO_COLOR=1; ANSI 16-color terminal; LANG=C pipe no color.
 // After removing ANSI escapes and normalizing ASCII glyphs, content is identical.
 func TestA29_7_ThreeLayersSameContent(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -632,6 +626,8 @@ func TestA29_7_ThreeLayersSameContent(t *testing.T) {
 		s = strings.ReplaceAll(s, "▒", "+")
 		s = strings.ReplaceAll(s, "▓", "*")
 		s = strings.ReplaceAll(s, "█", "#")
+		s = strings.ReplaceAll(s, "·", ".")
+		s = strings.ReplaceAll(s, "\u00b7", ".")
 		return strings.TrimSpace(s)
 	}
 
@@ -650,7 +646,6 @@ func TestA29_7_ThreeLayersSameContent(t *testing.T) {
 // TestA29_8_JsonNoColorOrEscape covers A2.9-8:
 // `zero usage report --json` in color terminal has no \x1b and no color field.
 func TestA29_8_JsonNoColorOrEscape(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -702,7 +697,7 @@ func TestA29_8_JsonNoColorOrEscape(t *testing.T) {
 	}
 
 	// Check no color-related fields in trend
-	if trend, ok := report["trend"].(map[string]interface{}); ok {
+	if trend, ok := ReportActivity(t, report)["trend"].(map[string]interface{}); ok {
 		for _, cat := range trend["categories"].(map[string]interface{}) {
 			cell := cat.(map[string]interface{})
 			if _, ok := cell["color"]; ok {
@@ -716,7 +711,6 @@ func TestA29_8_JsonNoColorOrEscape(t *testing.T) {
 // Reprocess 317 sessions from 18-19 Nov (issue sample); sum of six categories
 // equals 167 errors; unclassified appears explicitly.
 func TestA29_9_317SessionsReprocess(t *testing.T) {
-	Pendente(t, "2.9")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -750,7 +744,7 @@ func TestA29_9_317SessionsReprocess(t *testing.T) {
 			events = append(events, map[string]interface{}{
 				"type":       "tool_result",
 				"session_id": "sess-317",
-				"toolCallId": "call-317-" + string(rune(id)),
+				"toolCallId": fmt.Sprintf("call-317-%d", id),
 				"name":       "bash",
 				"status":     status,
 				"output":     "",
@@ -784,13 +778,13 @@ func TestA29_9_317SessionsReprocess(t *testing.T) {
 		t.Fatalf("parse JSON: %v", err)
 	}
 
-	toolEvidence := report["toolEvidence"].(map[string]interface{})
+	toolEvidence := ReportActivity(t, report)["toolEvidence"].(map[string]interface{})
 	sum := 0.0
 	for _, cat := range []string{"sandboxPolicy", "sandboxLikely", "nonzeroExit", "cancelled", "toolError", "unclassified"} {
 		sum += toolEvidence[cat].(float64)
 	}
 
-	tools := report["tools"].(map[string]interface{})
+	tools := ReportActivity(t, report)["tools"].(map[string]interface{})
 	errorCount := tools["error"].(float64)
 	unknownCount := tools["unknown"].(float64)
 
