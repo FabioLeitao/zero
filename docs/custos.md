@@ -30,6 +30,7 @@ Medido com `custos.py` (skill `auditar-projeto`). Valores em US$.
 5 desenhos prontos para QA (2.7, 2.8, 2.9, 2.12, 2.13) em um único épico.
 
 ### Observacoes
+<<<<<<< HEAD
 A rodada foi curta - apenas merges de desenho (arquiteto) e sincronização de plano (gestão). O QA ainda não executou testes de aceitação. Nenhum custo de modelo foi consumido.
 <!-- rodada completa -->
 
@@ -71,3 +72,6 @@ A rodada foi operada em modo autônomo com freellmapi:auto (custo US$ 0.00). Tra
 
 ### Observacoes
 Rodada free-tier (US$ 0,00). Auditoria de 01/dez apontou faltas de eventos (merge/desenho-pronto) a registrar. Veredito do revisor pendente de correção (B1–B5) — 2ª tentativa no Cursor em andamento; 3ª só com ordem do operador.
+=======
+A rodada foi curta - apenas merges de desenho (arquiteto) e sincronização de plano (gestão). O QA ainda não executou testes de aceitação. Nenhum custo de modelo foi consumido.
+>>>>>>> ee2e0448 (docs(custos): adicionar rodada 2026-11-28 com custo zero)
