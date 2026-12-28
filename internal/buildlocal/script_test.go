@@ -346,3 +346,30 @@ func TestBuildScriptInstallsWithABackupAndPrintsTheRollback(t *testing.T) {
 		t.Fatalf("tracked files changed: %s", got)
 	}
 }
+
+// A --no-install build must not write over the installed sandbox companion,
+// which ~/.local/bin links to inside the clone.
+func TestBuildScriptNoInstallLeavesTheCompanionInTheCloneAlone(t *testing.T) {
+	work, labels := branchFixture(t)
+	writeFile(t, filepath.Join(work, "zero-linux-sandbox"), "installed\n")
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	got, err := os.ReadFile(filepath.Join(work, "zero-linux-sandbox"))
+	if err != nil || string(got) != "installed\n" {
+		t.Fatalf("companion changed: %q %v", got, err)
+	}
+}
+
+func TestBuildScriptRefusesUntrackedSources(t *testing.T) {
+	work, labels := branchFixture(t)
+	writeFile(t, filepath.Join(work, "p", "extra.go"), "package p\n")
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
+	if code != 3 || !strings.Contains(out, "p/extra.go") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := gitIn(t, work, "branch", "--show-current"); got != "task" {
+		t.Fatalf("branch %q", got)
+	}
+}

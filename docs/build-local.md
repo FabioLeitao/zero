@@ -28,7 +28,7 @@ Depois de construir e do smoke, o script roda, sem modelo e sem rede além do ba
 
 `ZERO_DATABOAR_SKIP_VULN=1` pula o `govulncheck`; não use para instalar. Cuidado com o disco: o toolchain baixado e os caches de build ficam em `~/go/pkg/mod` e `~/.cache/go-build` (vários GB), e o `/tmp` é tmpfs (RAM): o script não escreve binários lá.
 
-O padrão é construir `origin/main`. Para validar outro branch sem instalar: `zero-databoar-build --ref <branch> --no-install`. O build roda no próprio clone canônico, num branch, e o binário fica em `~/Projects/dev/zero/zero`.
+O padrão é construir `origin/main`. Para validar outro branch sem instalar: `zero-databoar-build --ref <branch> --no-install`. O build roda no próprio clone canônico, num branch, e os binários ficam em `~/Projects/dev/zero/out/databoar-build/` (nunca em cima do companion instalado). Fonte Go/C não rastreada no clone sai 3.
 
 Antes de rodar: a HEAD precisa estar num branch (não destacada) e a árvore rastreada limpa; senão sai 3 sem mexer em nada. O script troca para o branch do ref (quando o ref não é um branch local, cria `zero-databoar-build/<sha8>`, que fica) e volta ao branch original no sucesso e na falha. Arquivo não rastreado e não ignorado suja o carimbo `vcs.modified` (saída 5). Não rode o build com uma revisão ou outro agente escrevendo no clone.
 

@@ -109,22 +109,28 @@ for remote in upstream origin; do
   timeout 60 git -C "$REPO" fetch -q "$remote" ||
     echo "WARNING: fetch $remote failed; using the refs already in the clone" >&2
 done
-git_r rev-parse -q --verify "$REF^{commit}" >/dev/null || { echo "ERROR: ref $REF not found" >&2; exit 3; }
+# Resolve the ref once; everything below uses this commit, so a moving ref cannot change the build.
+# A local branch wins over a tag or remote ref of the same name: it is what gets switched to.
+if git_r show-ref --verify -q "refs/heads/$REF"; then
+  REF_COMMIT=$(git_r rev-parse --verify "refs/heads/$REF^{commit}")
+else
+  REF_COMMIT=$(git_r rev-parse -q --verify "$REF^{commit}") || { echo "ERROR: ref $REF not found" >&2; exit 3; }
+fi
 # BASE: the upstream commit this ref was synced to (derived from git, nothing fixed). Not the moving upstream/main.
-BASE=$(git_r merge-base upstream/main "$REF") || { echo "ERROR: no merge-base between upstream/main and $REF" >&2; exit 3; }
+BASE=$(git_r merge-base upstream/main "$REF_COMMIT") || { echo "ERROR: no merge-base between upstream/main and $REF" >&2; exit 3; }
 
 say "compute version"
 desc=$(git_r describe --tags --long "$BASE")   # v0.10.0-6-gce2fcffa
 [[ "$desc" =~ ^v?(.+)-([0-9]+)-g([0-9a-f]+)$ ]] || { echo "ERROR: unexpected describe: $desc" >&2; exit 3; }
 tag="${BASH_REMATCH[1]}" up_n="${BASH_REMATCH[2]}"
 up_sha=$(git_r rev-parse --short=8 "$BASE")
-ref_sha=$(git_r rev-parse --short=8 "$REF")
+ref_sha=$(git_r rev-parse --short=8 "$REF_COMMIT")
 
 if [[ -n "${ZERO_DATABOAR_LABELS:-}" ]]; then
   LABELS="$ZERO_DATABOAR_LABELS"
 else
   LABELS_TMP=$(mktemp)
-  git_r show "$REF:build/patch-labels.tsv" >"$LABELS_TMP" 2>/dev/null || { echo "ERROR: label table missing: $REF:build/patch-labels.tsv" >&2; exit 3; }
+  git_r show "$REF_COMMIT:build/patch-labels.tsv" >"$LABELS_TMP" 2>/dev/null || { echo "ERROR: label table missing: $REF:build/patch-labels.tsv" >&2; exit 3; }
   LABELS="$LABELS_TMP"
 fi
 [[ -r "$LABELS" ]] || { echo "ERROR: label table missing: $LABELS" >&2; exit 3; }
@@ -192,7 +198,7 @@ for label in "${order[@]}"; do
   fi
   # exit 0: identical. exit 1: the patch is still only on the fork. anything else is a git failure.
   rc=0
-  git_r diff --quiet "$BASE" "$REF" -- "${paths[@]}" || rc=$?
+  git_r diff --quiet "$BASE" "$REF_COMMIT" -- "${paths[@]}" || rc=$?
   if ((rc == 1)); then
     wanted[$label]=1
   elif ((rc != 0)); then
@@ -222,7 +228,7 @@ while IFS= read -r file; do
     [[ "$covered" == 1 ]] && break
   done
   [[ "$covered" == 1 ]] || uncovered+=("$file")
-done < <(git_r diff --name-only "$BASE" "$REF")
+done < <(git_r diff --name-only "$BASE" "$REF_COMMIT")
 
 if ((${#uncovered[@]})); then
   echo "ERROR: paths differ from the upstream base ${BASE:0:8} and match no label in $LABELS:" >&2
@@ -263,16 +269,21 @@ if git_r show-ref --verify -q "refs/heads/$REF"; then
 else
   BUILD_BRANCH="zero-databoar-build/$ref_sha"
   if git_r show-ref --verify -q "refs/heads/$BUILD_BRANCH"; then
-    [[ "$(git_r rev-parse "refs/heads/$BUILD_BRANCH")" == "$(git_r rev-parse "$REF^{commit}")" ]] ||
+    [[ "$(git_r rev-parse "refs/heads/$BUILD_BRANCH")" == "$REF_COMMIT" ]] ||
       { echo "ERROR: branch $BUILD_BRANCH exists at another commit; not touching it" >&2; exit 3; }
     git_r switch -q "$BUILD_BRANCH"
   else
-    git_r switch -q -c "$BUILD_BRANCH" "$REF^{commit}"
+    git_r switch -q -c "$BUILD_BRANCH" "$REF_COMMIT"
   fi
   echo "temporary branch kept: $BUILD_BRANCH" >&2
 fi
 SWITCHED=1
 cd "$REPO"
+[[ "$(git rev-parse HEAD)" == "$REF_COMMIT" ]] || { echo "ERROR: HEAD is not $REF_COMMIT after the switch" >&2; exit 3; }
+# Untracked or ignored sources would be compiled in without showing in the commit.
+# Go never builds dot directories, so they are left out.
+extra=$(git ls-files --others -- '*.go' '*.s' '*.c' '*.h' '*.syso' go.work vendor ':(exclude,glob).*/**')
+[[ -z "$extra" ]] || { printf 'ERROR: untracked source files would enter the build:\n%s\n' "$extra" >&2; exit 3; }
 echo "building: $(git log --oneline -1)" >&2
 
 # The host Go builds by default. Set ZERO_DATABOAR_GOTOOLCHAIN (e.g. go1.27.4) to build with another
@@ -282,8 +293,10 @@ if [[ -n "${ZERO_DATABOAR_GOTOOLCHAIN:-}" ]]; then
 fi
 ((TEST_MODE == 1)) || echo "toolchain: ${GOTOOLCHAIN:-host} ($(go version | awk '{print $3}'))" >&2
 
-OUT="$REPO/zero"
-SANDBOX_OUT="$REPO/zero-linux-sandbox"
+STAGE="$REPO/out/databoar-build"
+mkdir -p "$STAGE"
+OUT="$STAGE/zero"
+SANDBOX_OUT="$STAGE/zero-linux-sandbox"
 if [[ "$TEST_MODE" == 1 ]]; then
   for step in build smoke stamp govuln gosec sandbox; do
     echo "test mode: $step" >&2
@@ -295,7 +308,6 @@ if [[ "$TEST_MODE" == 1 ]]; then
   done
 else
 say "build"
-OUT="$REPO/zero"
 go run ./cmd/zero-release build --version "$VERSION" -o "$OUT" >&2
 
 fail_at build
@@ -335,7 +347,7 @@ fail_at govuln
 
 say "gosec (advisory, packages changed from the upstream base)"
 if command -v gosec >/dev/null 2>&1; then
-  mapfile -t changed_pkgs < <(git diff --name-only "$BASE" "$REF" -- '*.go' | xargs -r -n1 dirname | sort -u | sed 's#^#./#')
+  mapfile -t changed_pkgs < <(git diff --name-only "$BASE" "$REF_COMMIT" -- '*.go' | xargs -r -n1 dirname | sort -u | sed 's#^#./#')
   if ((${#changed_pkgs[@]})); then
     # Summary only: the full report is long. Run `gosec ./<pkg>` to read the findings.
     gosec -quiet -nocolor -no-fail "${changed_pkgs[@]}" 2>&1 | grep -E '^\s*(Issues|Files|Lines)' >&2 || true
@@ -347,7 +359,6 @@ fi
 fail_at gosec
 
 say "sandbox companion"
-SANDBOX_OUT="$REPO/zero-linux-sandbox"
 CGO_ENABLED=0 go build -trimpath -o "$SANDBOX_OUT" ./cmd/zero-linux-sandbox >&2
 sandbox_rev=$(go version -m "$SANDBOX_OUT" | awk -F= '/vcs\.revision=/{print $2; exit}')
 echo "sandbox vcs.revision=$sandbox_rev" >&2

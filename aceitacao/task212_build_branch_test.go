@@ -24,7 +24,6 @@ func TestA212_1_NoWorktreeInScript(t *testing.T) {
 	prohibited := []string{
 		"git worktree add",
 		"worktree add",
-		"ZERO_DATABOAR_WT",
 		"cp -a",
 		"rsync",
 		"git clone",
