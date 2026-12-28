@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -165,5 +166,128 @@ func TestBuildScriptFailsMainWhenALabelWasAbsorbedUpstream(t *testing.T) {
 	writeFile(t, labels, "alpha:\np/alpha.txt\nbeta:\na.txt\n")
 	if _, stderr, code := runScript(t, work, labels, "--ref", "main", "--print-version"); code != 6 {
 		t.Fatalf("exit = %d, want 6 (absorbed label)\n%s", code, stderr)
+	}
+}
+
+// runEnv is runScript with extra environment variables.
+func runEnv(t *testing.T, work, labels string, env []string, args ...string) (string, int) {
+	t.Helper()
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "zero-databoar-build"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", append([]string{script}, args...)...)
+	cmd.Env = append(hermeticEnv(t), "ZERO_REPO="+work, "ZERO_DATABOAR_LABELS="+labels)
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("run script: %v", err)
+		}
+		code = exitErr.ExitCode()
+	}
+	return string(out), code
+}
+
+// branchFixture is fixture on a work branch "task", with a label for the patch.
+func branchFixture(t *testing.T) (work, labels string) {
+	t.Helper()
+	requireTools(t)
+	work, _ = fixture(t)
+	gitIn(t, work, "switch", "-q", "-c", "task")
+	labels = filepath.Join(t.TempDir(), "labels.tsv")
+	writeFile(t, labels, "alpha:\np/alpha.txt\n")
+	return work, labels
+}
+
+var testBuild = []string{"ZERO_DATABOAR_TEST_MODE=1"}
+
+// D2.12-1
+func TestBuildScriptRunsNoDestructiveOrCopyingCommand(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "zero-databoar-build"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	banned := regexp.MustCompile(`\bworktree\b|ZERO_DATABOAR_WT.*=.*zero-worktrees|\bcp -a\b|\brsync\b|\bgit(_r)? clone\b|reset --hard|clean -f|\bgit(_r)? stash\b`)
+	for n, line := range strings.Split(string(raw), "\n") {
+		code := strings.TrimSpace(line)
+		if strings.HasPrefix(code, "#") || strings.HasPrefix(code, "echo ") {
+			continue
+		}
+		if banned.MatchString(code) {
+			t.Errorf("line %d: %s", n+1, code)
+		}
+	}
+}
+
+// D2.12-2
+func TestBuildScriptRejectsTheRemovedWorktreeVariable(t *testing.T) {
+	work, labels := branchFixture(t)
+	out, code := runEnv(t, work, labels, []string{"ZERO_DATABOAR_WT=" + t.TempDir()}, "--ref", "main", "--print-version")
+	if code != 2 || !strings.Contains(out, "worktree builds were removed") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
+// D2.12-3
+func TestBuildScriptRefusesADirtyTrackedTree(t *testing.T) {
+	work, labels := branchFixture(t)
+	writeFile(t, filepath.Join(work, "a.txt"), "dirty\n")
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
+	if code != 3 || !strings.Contains(out, "a.txt") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := gitIn(t, work, "branch", "--show-current"); got != "task" {
+		t.Fatalf("branch %q", got)
+	}
+}
+
+// D2.12-4
+func TestBuildScriptRefusesADetachedHead(t *testing.T) {
+	work, labels := branchFixture(t)
+	gitIn(t, work, "switch", "-q", "--detach")
+	head := gitIn(t, work, "rev-parse", "HEAD")
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
+	if code != 3 || !strings.Contains(out, "detached HEAD") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := gitIn(t, work, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("HEAD moved to %s", got)
+	}
+}
+
+// D2.12-5
+func TestBuildScriptBuildsALocalBranchAndReturns(t *testing.T) {
+	work, labels := branchFixture(t)
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := gitIn(t, work, "branch", "--show-current"); got != "task" {
+		t.Fatalf("branch %q", got)
+	}
+	if log := gitIn(t, work, "reflog", "-n", "3", "HEAD"); !strings.Contains(log, "moving from task to main") {
+		t.Fatalf("build did not switch to main:\n%s", log)
+	}
+	if got := gitIn(t, work, "branch", "--list", "zero-databoar-build/*"); got != "" {
+		t.Fatalf("unexpected temporary branch %q", got)
+	}
+}
+
+// D2.12-6
+func TestBuildScriptKeepsATemporaryBranchForALooseRef(t *testing.T) {
+	work, labels := branchFixture(t)
+	sha := gitIn(t, work, "rev-parse", "HEAD")
+	out, code := runEnv(t, work, labels, testBuild, "--ref", sha, "--no-install")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := gitIn(t, work, "branch", "--show-current"); got != "task" {
+		t.Fatalf("branch %q", got)
+	}
+	if got := gitIn(t, work, "rev-parse", "zero-databoar-build/"+sha[:8]); got != sha {
+		t.Fatalf("temporary branch at %s", got)
 	}
 }
