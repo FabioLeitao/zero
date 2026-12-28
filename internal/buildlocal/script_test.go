@@ -210,7 +210,7 @@ func TestBuildScriptRunsNoDestructiveOrCopyingCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	banned := regexp.MustCompile(`\bworktree\b|ZERO_DATABOAR_WT.*=.*zero-worktrees|\bcp -a\b|\brsync\b|\bgit(_r)? clone\b|reset --hard|clean -f|\bgit(_r)? stash\b`)
+	banned := regexp.MustCompile(`\bworktree\b|ZERO_DATABOAR_WT.*=.*zero-worktrees|\bcp -a\b|\brsync\b|\bgit(_r)? clone\b|reset\b.*--hard|clean -f|\bgit(_r)? stash\b`)
 	for n, line := range strings.Split(string(raw), "\n") {
 		code := strings.TrimSpace(line)
 		if strings.HasPrefix(code, "#") || strings.HasPrefix(code, "echo ") {
@@ -324,7 +324,9 @@ func TestBuildScriptReadsTheLabelTableFromTheRef(t *testing.T) {
 	if code != 0 || !strings.Contains(out, ".fromref") {
 		t.Fatalf("exit %d: %s", code, out)
 	}
-	out, code = runEnv(t, work, "", nil, "--ref", "upstream/main", "--print-version")
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".config", "zero-databoar", "patch-labels.tsv"), "old:\np/alpha.txt\n")
+	out, code = runEnv(t, work, "", []string{"HOME=" + home}, "--ref", "upstream/main", "--print-version")
 	if code != 3 || !strings.Contains(out, "label table missing") {
 		t.Fatalf("exit %d: %s", code, out)
 	}
@@ -351,6 +353,7 @@ func TestBuildScriptInstallsWithABackupAndPrintsTheRollback(t *testing.T) {
 // which ~/.local/bin links to inside the clone.
 func TestBuildScriptNoInstallLeavesTheCompanionInTheCloneAlone(t *testing.T) {
 	work, labels := branchFixture(t)
+	writeFile(t, filepath.Join(work, ".git", "info", "exclude"), "zero-linux-sandbox\n")
 	writeFile(t, filepath.Join(work, "zero-linux-sandbox"), "installed\n")
 	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
 	if code != 0 {
@@ -371,5 +374,59 @@ func TestBuildScriptRefusesUntrackedSources(t *testing.T) {
 	}
 	if got := gitIn(t, work, "branch", "--show-current"); got != "task" {
 		t.Fatalf("branch %q", got)
+	}
+}
+
+// A hook that fails, or a signal during the switch, must not leave the clone on the build branch.
+func TestBuildScriptRestoresTheBranchWhenTheSwitchIsDisturbed(t *testing.T) {
+	for name, body := range map[string]string{
+		"failing hook": "exit 1",
+		"signal":       "kill -TERM $(ps -o ppid= -p $PPID); sleep 1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			work, labels := branchFixture(t)
+			hook := filepath.Join(work, ".git", "hooks", "post-checkout")
+			writeFile(t, hook, "#!/bin/sh\n[ -e .git/fired ] && exit 0\n: > .git/fired\n"+body+"\n")
+			if err := os.Chmod(hook, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			env := append([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=.git/hooks"}, testBuild...)
+			out, code := runEnv(t, work, labels, env, "--ref", "main", "--no-install")
+			if code == 0 {
+				t.Fatalf("exit 0: %s", out)
+			}
+			if got := gitIn(t, work, "branch", "--show-current"); got != "task" {
+				t.Fatalf("branch %q: %s", got, out)
+			}
+		})
+	}
+}
+
+func TestBuildScriptRefusesAnyUntrackedFileBeforeBuilding(t *testing.T) {
+	work, labels := branchFixture(t)
+	writeFile(t, filepath.Join(work, "notes.txt"), "x\n")
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
+	if code != 3 || !strings.Contains(out, "notes.txt") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
+func TestBuildScriptRestoresABranchThatSharesItsNameWithATag(t *testing.T) {
+	work, labels := branchFixture(t)
+	gitIn(t, work, "tag", "task")
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main", "--no-install")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := gitIn(t, work, "symbolic-ref", "HEAD"); got != "refs/heads/task" {
+		t.Fatalf("HEAD %q", got)
+	}
+}
+
+func TestBuildScriptTestModeNeverInstallsOnTheDefaultDestination(t *testing.T) {
+	work, labels := branchFixture(t)
+	out, code := runEnv(t, work, labels, testBuild, "--ref", "main")
+	if code != 2 || !strings.Contains(out, "ZERO_DATABOAR_DEST") {
+		t.Fatalf("exit %d: %s", code, out)
 	}
 }
