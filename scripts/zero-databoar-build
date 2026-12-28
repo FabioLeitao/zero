@@ -21,41 +21,32 @@
 #                           finds a difference.
 #   `+` is semver build metadata, so Zero's update checker still compares only <tag>.
 #
-# Flow: fetch upstream + origin -> compute version -> detached worktree at REF (your
-# checkout in ~/Projects/dev/zero is never touched) -> `zero-release build --version` ->
-# `zero-release smoke --version` -> check --version output and vcs.modified=false ->
-# install with a timestamped backup and an atomic rename -> build
+# Flow: check the clone (attached HEAD, clean tracked tree) -> fetch upstream + origin -> compute
+# version -> switch the canonical clone to the branch of REF (a temporary
+# zero-databoar-build/<sha8> branch when REF is not a local branch; it is kept) ->
+# `zero-release build --version` -> `zero-release smoke` -> check --version output and
+# vcs.modified=false -> install with a timestamped backup and an atomic rename -> build
 # zero-linux-sandbox from the same REF (CGO_ENABLED=0, -trimpath) and install it
 # onto the symlink's target with a .bak-<date> copy and an atomic rename, printing
 # vcs.revision -> shell setup (idempotent; a backup is taken only when something
-# changes):
+# changes) -> switch back to the original branch, on success and on failure:
 #   ~/.local/bin/zero-patched -> ~/.local/bin/zero
 #   ~/.local/bin/zero-linux-sandbox stays a symlink; the binary it points at is replaced
 #   ~/.bash_aliases: alias zero with ZERO_RESPONSE_HEADER_TIMEOUT/ZERO_STREAM_IDLE_TIMEOUT=1333s
 #   warns when `zero` in PATH does not resolve to ~/.local/bin/zero
-# Labels live in build/patch-labels.tsv of the fork (label -> paths), the source of truth, and fall
-# back to ~/.config/zero-databoar/patch-labels.tsv. The reserved label `ignore` lists fork-only
-# process files that never count as a patch.
+# Labels are read from build/patch-labels.tsv AT REF (or from ZERO_DATABOAR_LABELS). The reserved
+# label `ignore` lists fork-only process files that never count as a patch.
 # A differing path that matches no label stops the build. A label whose paths
 # match BASE, when building main, stops the build too.
 #
-# Env overrides: ZERO_REPO, ZERO_DATABOAR_WT, ZERO_DATABOAR_LABELS, ZERO_DATABOAR_DEST,
+# Exit 8: the original branch could not be restored (check the clone by hand).
+# Env overrides: ZERO_REPO, ZERO_DATABOAR_LABELS, ZERO_DATABOAR_DEST,
 # ZERO_DATABOAR_GOTOOLCHAIN (default: the host Go), ZERO_DATABOAR_SKIP_VULN=1 (never for an install).
 # The build runs govulncheck on the binary (exit 7 on findings) and gosec on the changed packages (advisory).
 set -euo pipefail
 
 REPO="${ZERO_REPO:-$HOME/Projects/dev/zero}"
-WT="${ZERO_DATABOAR_WT:-$HOME/Projects/dev/zero-worktrees/databoar-build}"
-SELF_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
-# Label table: ZERO_DATABOAR_LABELS, else the fork's own build/patch-labels.tsv (next to this
-# script's repo), else the per-user fallback.
-if [[ -n "${ZERO_DATABOAR_LABELS:-}" ]]; then
-  LABELS="$ZERO_DATABOAR_LABELS"
-elif [[ -r "$SELF_DIR/../build/patch-labels.tsv" ]]; then
-  LABELS="$SELF_DIR/../build/patch-labels.tsv"
-else
-  LABELS="$HOME/.config/zero-databoar/patch-labels.tsv"
-fi
+TEST_MODE="${ZERO_DATABOAR_TEST_MODE:-0}"
 DEST="${ZERO_DATABOAR_DEST:-$HOME/.local/bin/zero}"
 # Interactive-only: scripts that resolve `zero` from PATH (e.g. KP) do not see aliases.
 ALIAS_LINE='alias zero="ZERO_RESPONSE_HEADER_TIMEOUT=1333s ZERO_STREAM_IDLE_TIMEOUT=1333s zero"'
@@ -77,6 +68,42 @@ done
 say() { printf '\n### %s\n' "$*" >&2; }
 git_r() { git -C "$REPO" "$@"; }
 
+if [[ -n "${ZERO_DATABOAR_WT:-}" ]]; then
+  echo "ERROR: worktree builds were removed; the build runs in $REPO on a branch" >&2
+  exit 2
+fi
+[[ "$(git_r rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] || { echo "ERROR: $REPO is not a git work tree" >&2; exit 3; }
+ORIGINAL_BRANCH=""
+if ((PRINT_ONLY == 0 && CHECK_ONLY == 0)); then
+  ORIGINAL_BRANCH=$(git_r symbolic-ref --quiet --short HEAD) || { echo "ERROR: detached HEAD: switch to a branch before building" >&2; exit 3; }
+  dirty=$(git_r status --porcelain --untracked-files=no)
+  [[ -z "$dirty" ]] || { printf 'ERROR: tracked files are modified in %s:\n%s\n' "$REPO" "$dirty" >&2; exit 3; }
+fi
+
+LABELS_TMP=""
+SWITCHED=0
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  if ((SWITCHED)) && ! git_r switch -q "$ORIGINAL_BRANCH"; then
+    echo "ERROR: could not restore branch $ORIGINAL_BRANCH; now on '$(git_r branch --show-current)'" >&2
+    git_r status --porcelain --untracked-files=no >&2 || true
+    rc=8
+  fi
+  [[ -z "$LABELS_TMP" ]] || rm -f "$LABELS_TMP"
+  exit "$rc"
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Test-only failure injection, to prove the branch is restored.
+fail_at() {
+  if [[ "$TEST_MODE" == 1 && "${ZERO_DATABOAR_TEST_FAIL_AT:-}" == "$1" ]]; then
+    echo "ERROR: forced failure after step $1" >&2
+    exit 5
+  fi
+}
+
 say "fetch upstream + origin"
 for remote in upstream origin; do
   timeout 60 git -C "$REPO" fetch -q "$remote" ||
@@ -93,6 +120,13 @@ tag="${BASH_REMATCH[1]}" up_n="${BASH_REMATCH[2]}"
 up_sha=$(git_r rev-parse --short=8 "$BASE")
 ref_sha=$(git_r rev-parse --short=8 "$REF")
 
+if [[ -n "${ZERO_DATABOAR_LABELS:-}" ]]; then
+  LABELS="$ZERO_DATABOAR_LABELS"
+else
+  LABELS_TMP=$(mktemp)
+  git_r show "$REF:build/patch-labels.tsv" >"$LABELS_TMP" 2>/dev/null || { echo "ERROR: label table missing: $REF:build/patch-labels.tsv" >&2; exit 3; }
+  LABELS="$LABELS_TMP"
+fi
 [[ -r "$LABELS" ]] || { echo "ERROR: label table missing: $LABELS" >&2; exit 3; }
 
 # label -> newline-separated paths. `order` is first-seen label order.
@@ -223,16 +257,22 @@ for label in "${order[@]}"; do [[ -n "${wanted[$label]:-}" ]] && VERSION+=".$lab
 echo "version: $VERSION" >&2
 if ((PRINT_ONLY)); then echo "$VERSION"; exit 0; fi
 
-say "worktree at $REF (detached)"
-mkdir -p "$(dirname "$WT")"
-if [[ -e "$WT/.git" ]]; then
-  git -C "$WT" checkout -q --detach "$REF"
-  git -C "$WT" reset -q --hard "$REF"
-  git -C "$WT" clean -fdxq
+say "switch the clone to the branch of $REF"
+if git_r show-ref --verify -q "refs/heads/$REF"; then
+  git_r switch -q "$REF"
 else
-  git_r worktree add -q --detach "$WT" "$REF"
+  BUILD_BRANCH="zero-databoar-build/$ref_sha"
+  if git_r show-ref --verify -q "refs/heads/$BUILD_BRANCH"; then
+    [[ "$(git_r rev-parse "refs/heads/$BUILD_BRANCH")" == "$(git_r rev-parse "$REF^{commit}")" ]] ||
+      { echo "ERROR: branch $BUILD_BRANCH exists at another commit; not touching it" >&2; exit 3; }
+    git_r switch -q "$BUILD_BRANCH"
+  else
+    git_r switch -q -c "$BUILD_BRANCH" "$REF^{commit}"
+  fi
+  echo "temporary branch kept: $BUILD_BRANCH" >&2
 fi
-cd "$WT"
+SWITCHED=1
+cd "$REPO"
 echo "building: $(git log --oneline -1)" >&2
 
 # The host Go builds by default. Set ZERO_DATABOAR_GOTOOLCHAIN (e.g. go1.27.4) to build with another
@@ -240,14 +280,30 @@ echo "building: $(git log --oneline -1)" >&2
 if [[ -n "${ZERO_DATABOAR_GOTOOLCHAIN:-}" ]]; then
   export GOTOOLCHAIN="$ZERO_DATABOAR_GOTOOLCHAIN"
 fi
-echo "toolchain: ${GOTOOLCHAIN:-host} ($(go version | awk '{print $3}'))" >&2
+((TEST_MODE == 1)) || echo "toolchain: ${GOTOOLCHAIN:-host} ($(go version | awk '{print $3}'))" >&2
 
+OUT="$REPO/zero"
+SANDBOX_OUT="$REPO/zero-linux-sandbox"
+if [[ "$TEST_MODE" == 1 ]]; then
+  for step in build smoke stamp govuln gosec sandbox; do
+    echo "test mode: $step" >&2
+    case "$step" in
+      build) printf '#!/bin/sh\necho "zero %s"\n' "$VERSION" >"$OUT"; chmod +x "$OUT" ;;
+      sandbox) printf '#!/bin/sh\n' >"$SANDBOX_OUT"; chmod +x "$SANDBOX_OUT" ;;
+    esac
+    fail_at "$step"
+  done
+else
 say "build"
-OUT="$WT/zero"
+OUT="$REPO/zero"
 go run ./cmd/zero-release build --version "$VERSION" -o "$OUT" >&2
+
+fail_at build
 
 say "smoke"
 go run ./cmd/zero-release smoke --binary "$OUT" --version "$VERSION" >&2
+
+fail_at smoke
 
 say "check stamp"
 got=$("$OUT" --version)
@@ -255,6 +311,8 @@ got=$("$OUT" --version)
 go version -m "$OUT" | grep -q "vcs.revision=$(git rev-parse HEAD)" || { echo "ERROR: vcs.revision mismatch" >&2; exit 5; }
 go version -m "$OUT" | grep -q 'vcs.modified=false' || { echo "ERROR: vcs.modified is not false" >&2; exit 5; }
 echo "ok: $got" >&2
+
+fail_at stamp
 
 say "govulncheck (binary)"
 # Deterministic local CI on what will be installed: the binary's own standard library and modules.
@@ -273,6 +331,8 @@ else
   exit 7
 fi
 
+fail_at govuln
+
 say "gosec (advisory, packages changed from the upstream base)"
 if command -v gosec >/dev/null 2>&1; then
   mapfile -t changed_pkgs < <(git diff --name-only "$BASE" "$REF" -- '*.go' | xargs -r -n1 dirname | sort -u | sed 's#^#./#')
@@ -284,13 +344,18 @@ else
   echo "WARNING: gosec not found in PATH; skipped (advisory)" >&2
 fi
 
+fail_at gosec
+
 say "sandbox companion"
-SANDBOX_OUT="$WT/zero-linux-sandbox"
+SANDBOX_OUT="$REPO/zero-linux-sandbox"
 CGO_ENABLED=0 go build -trimpath -o "$SANDBOX_OUT" ./cmd/zero-linux-sandbox >&2
 sandbox_rev=$(go version -m "$SANDBOX_OUT" | awk -F= '/vcs\.revision=/{print $2; exit}')
 echo "sandbox vcs.revision=$sandbox_rev" >&2
 [[ "$sandbox_rev" == "$(git rev-parse HEAD)" ]] || { echo "ERROR: sandbox vcs.revision mismatch" >&2; exit 5; }
 go version -m "$SANDBOX_OUT" | grep -q 'vcs.modified=false' || { echo "ERROR: sandbox vcs.modified is not false" >&2; exit 5; }
+
+fi
+fail_at sandbox
 
 if ((INSTALL == 0)); then
   echo "built (not installed): $OUT" >&2
@@ -306,6 +371,7 @@ if [[ -e "$DEST" ]]; then
 fi
 install -m 0755 "$OUT" "$DEST.new"
 mv -f "$DEST.new" "$DEST"
+fail_at install
 echo "installed: $DEST -> $("$DEST" --version)" >&2
 [[ -n "$backup" ]] && echo "rollback: mv '$backup' '$DEST'" >&2
 
@@ -332,7 +398,7 @@ if [[ ! -e "$sandbox_link" ]]; then
   echo "linked: $sandbox_link -> $sandbox_dest" >&2
 fi
 echo "sandbox installed: $sandbox_dest" >&2
-echo "sandbox vcs.revision=$(go version -m "$sandbox_dest" | awk -F= '/vcs\.revision=/{print $2; exit}')" >&2
+((TEST_MODE == 1)) || echo "sandbox vcs.revision=$(go version -m "$sandbox_dest" | awk -F= '/vcs\.revision=/{print $2; exit}')" >&2
 [[ -n "$sandbox_backup" ]] && echo "sandbox rollback: mv '$sandbox_backup' '$sandbox_dest'" >&2
 
 say "links + alias"
@@ -351,9 +417,3 @@ fi
 resolved=$(PATH="$PATH" command -v zero || true)
 [[ "$resolved" == "$DEST" ]] || echo "WARNING: \`zero\` in PATH resolves to '$resolved', not $DEST" >&2
 echo "### ZERO_DATABOAR_BUILD_OK" >&2
-
-say "cleanup"
-if [[ -e "$WT" ]]; then
-  git_r worktree remove --force "$WT" 2>/dev/null || rm -rf "$WT"
-  echo "worktree removed: $WT" >&2
-fi
