@@ -291,3 +291,58 @@ func TestBuildScriptKeepsATemporaryBranchForALooseRef(t *testing.T) {
 		t.Fatalf("temporary branch at %s", got)
 	}
 }
+
+// D2.12-7 and D2.12-8
+func TestBuildScriptRestoresTheBranchWhenAStepFails(t *testing.T) {
+	for _, step := range []string{"build", "smoke", "stamp", "govuln", "gosec", "sandbox", "install"} {
+		t.Run(step, func(t *testing.T) {
+			work, labels := branchFixture(t)
+			env := append([]string{"ZERO_DATABOAR_TEST_FAIL_AT=" + step, "ZERO_DATABOAR_DEST=" + filepath.Join(t.TempDir(), "zero")}, testBuild...)
+			out, code := runEnv(t, work, labels, env, "--ref", "main")
+			if code == 0 || !strings.Contains(out, "forced failure after step "+step) {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			if got := gitIn(t, work, "branch", "--show-current"); got != "task" {
+				t.Fatalf("branch %q", got)
+			}
+			if got := gitIn(t, work, "status", "--porcelain", "--untracked-files=no"); got != "" {
+				t.Fatalf("tracked files changed: %s", got)
+			}
+		})
+	}
+}
+
+// D2.12-9 and D2.12-10
+func TestBuildScriptReadsTheLabelTableFromTheRef(t *testing.T) {
+	requireTools(t)
+	work, _ := fixture(t)
+	writeFile(t, filepath.Join(work, "build", "patch-labels.tsv"), "fromref:\np/alpha.txt\nignore:\nbuild\n")
+	gitIn(t, work, "add", ".")
+	gitIn(t, work, "commit", "-q", "-m", "table")
+	gitIn(t, work, "switch", "-q", "-c", "task", "upstream/main")
+	out, code := runEnv(t, work, "", nil, "--ref", "main", "--print-version")
+	if code != 0 || !strings.Contains(out, ".fromref") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	out, code = runEnv(t, work, "", nil, "--ref", "upstream/main", "--print-version")
+	if code != 3 || !strings.Contains(out, "label table missing") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+}
+
+// D2.12-11
+func TestBuildScriptInstallsWithABackupAndPrintsTheRollback(t *testing.T) {
+	work, labels := branchFixture(t)
+	dest := filepath.Join(t.TempDir(), "zero")
+	writeFile(t, dest, "old\n")
+	out, code := runEnv(t, work, labels, append([]string{"ZERO_DATABOAR_DEST=" + dest}, testBuild...), "--ref", "main")
+	if code != 0 || !strings.Contains(out, "rollback: mv '"+dest+".bak-") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if backups, _ := filepath.Glob(dest + ".bak-*"); len(backups) != 1 {
+		t.Fatalf("backups: %v", backups)
+	}
+	if got := gitIn(t, work, "status", "--porcelain", "--untracked-files=no"); got != "" {
+		t.Fatalf("tracked files changed: %s", got)
+	}
+}
