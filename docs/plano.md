@@ -9,6 +9,10 @@ O `FabioLeitao/zero` é o fork do `Twigpine/zero` (Go) com patches próprios ain
 
 **Regra nº 1:** nada é escrito no upstream sem o "vai" explícito do operador (ver `docs/operacao.md`). **Regra nº 2:** o `cyber-senior` roda a cada SHA entregue, antes do revisor.
 
+## Estado em 2026-12-28
+
+Ordem da fila: **2.12** (liberada, OpenCode) → **2.18** sync → **2.8** (`ghnet` cobre o upstream #1237; `credcarve`) → 2.13, P1. #1148 já está no fork (PR upstream #1234 aprovada por gnanam1990 em 24/dez, ainda `BLOCKED`).
+
 ## Estado em 2026-12-02
 **2.9 (#52) — implementação completa, correção do revisor em andamento.** Cursor implementou via TDD: PR #75 (`Fixes #52`), HEAD `e88a70c2`, gate `ZERO_GATE_EXIT=3` (só baseline lint), push feito. **Bugbot (2 rodadas, achado HIGH em cada):** (1) trend divergia de `toolEvidence` para erro sem `meta` → corrigido com `accumulateToolEvidence` (`6a4f1f3a`); (2) detecção de `meta` por substring no payload cru → corrigida com `toolResultPayloadHasMetaKey` (JSON estrutural, `e8000f26`) + teste `TestD2_9_22`. **Cyber-senior em `e88a70c2`** (papel assumido pelo PM; cano com env explícito): 7 alegações → **5 refutadas** (3 em código de teste; 1 comportamento por desenho — o KP não leu o contrato), **2 mantidas** como recomendação funcional (caminho de fixture sem filtro de sessão; fallback de data sem validação), **sem advisory**; comentário de triagem + 2 reviews inline publicados na PR. **Revisor-senior: `corrigir antes de mesclar`** — B1 camada ANSI de 16 cores sem teste (D2.9-16..20 ausentes), B2 barra fora do desenho (fórmula errada, 15/16 escura), B3 `NO_COLOR` desliga unicode (R19/R21), B4 desvio do TDD a declarar na PR, B5 A2.9-9 circular (falta o reprocessamento real de 317 sessões); 12 sugestões. Correção despachada ao Cursor. **Instabilidade do cli cursor (grok 2.0.7):** pendura chamadas ao modelo em sub-tasks de busca (2× comprovado, `completion_seq` congelado); recuperação `ctrl+c` + reenvio; **2ª tentativa em andamento — 3ª só com ordem do operador** (opções (a) reiniciar cli, (b) trocar executor, (c) autorizar).
 
@@ -130,6 +134,8 @@ Cada teste dá o resultado esperado e o requisito que cobre. Regra do AGENTS.md:
 - **Nenhuma no momento.** O `TestRelativeAgeFormatsLastActivity` (`internal/tui`) não depende da data: depende do fuso. Com `TZ=UTC` (o runner do CI) passa; com `America/Sao_Paulo` (-03) falha com `session_test.go:1331: last year: sessionAge = "2025-05-31", want "2025-06-01"`, no `upstream/main` `5942518f` limpo (passa em `Asia/Kolkata` e `Pacific/Auckland`). O `zero-gate` roda com `TZ=UTC`. Issue no upstream: **Twigpine/zero#1229**, aberta em 2026-11-16 com ordem explícita do operador; sem PR até o label `issue-approved`.
 - **`lint-static`** (baseline adotado no `zero-gate`; o operador mesclou o #28 com saída 3): 6 achados do staticcheck, 4 idênticos no `upstream/main` (`installtest/workflow_permissions_test.go`, `proxydial/proxydial.go` duas vezes, `tools/web_fetch.go`) e 2 do fork nos testes do `acphard` (`acp/agent_test.go`, `acp/jsonrpc_test.go`). O achado de `update/update.go` está coberto por `//nolint` e não aparece. O CI do upstream trata o `lint-static` como advisory.
 - **Ambiente do T14 (já tratado no wrapper, sem afrouxar nada):** `$HOME` é repo git; o teste `TestBashToolRunsWithHostSandboxBackendWhenAvailable` deixa um `.git` no `TMPDIR` quando o helper de sandbox está no `PATH`; hook do operador em `~/.config/zero/hooks.json`.
+- **2.18** [#78, aberta] *(backend, só no fork)* Sync do `upstream/main` para o `main` do fork (28/dez: 116 atrás, 198 à frente, 5 arquivos em conflito). Depende da 2.12. Pedido do operador em 28/dez.
+- **2.19** [#79, aberta] *(backend, só no fork, origem upstream #1217 `issue-approved`)* MCP: negociar a versão do protocolo. Depende da 2.18 (se o upstream #1246 entrar antes, fecha pelo sync).
 
 ## Versões
 Não se aplica: sem builder, deployer ou documentador. Binário por `~/.local/bin/zero-databoar-build`.
