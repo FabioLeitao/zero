@@ -22,7 +22,7 @@ zero --version
 
 Depois de construir e do smoke, o script roda, sem modelo e sem rede além do banco de vulnerabilidades:
 
-- **Toolchain:** por padrão o Go do host. Em 18/nov o Go 1.27.2 do T14 gerava um binário com 2 vulnerabilidades da stdlib (`GO-2026-6859` em `net/http`, corrigida na 1.27.4, e `GO-2026-6809` em `crypto/x509`, na 1.27.3). `ZERO_DATABOAR_GOTOOLCHAIN=go1.27.4` constrói com outro toolchain (o Go o baixa para `~/go/pkg/mod`); com ele o `govulncheck` dá limpo. O toolchain `go1.26.11` do `go.mod` **não serve** aqui: ele falha no carimbo de VCS (`git status` roda fora do repo).
+- **Toolchain:** por padrão o Go do host. Em 18/nov o Go 1.27.2 do T14 gerava um binário com 2 vulnerabilidades da stdlib (`GO-2026-6859` em `net/http`, corrigida na 1.27.4, e `GO-2026-6809` em `crypto/x509`, na 1.27.3). `ZERO_DATABOAR_GOTOOLCHAIN=go1.27.4` constrói com outro toolchain (o Go o baixa para `~/go/pkg/mod`); com ele o `govulncheck` dá limpo. O toolchain do `go.mod` **não serve** aqui: ele falha no carimbo de VCS (`git status` roda fora do repo).
 - **`govulncheck -mode binary`** no binário que será instalado: achado vira saída 7, com a dica do toolchain que corrige, e nada é instalado.
 - **`gosec`** nos pacotes alterados em relação à base do upstream: só aviso (as ocorrências aparecem no log).
 
@@ -30,7 +30,7 @@ Depois de construir e do smoke, o script roda, sem modelo e sem rede além do ba
 
 O padrão é construir `origin/main`. Para validar outro branch sem instalar: `zero-databoar-build --ref <branch> --no-install`. O build roda no próprio clone canônico, num branch, e os binários ficam em `~/Projects/dev/zero/out/databoar-build/` (nunca em cima do companion instalado). Fonte Go/C não rastreada no clone sai 3.
 
-Antes de rodar: a HEAD precisa estar num branch (não destacada) e a árvore rastreada limpa; senão sai 3 sem mexer em nada. O script troca para o branch do ref (quando o ref não é um branch local, cria `zero-databoar-build/<sha8>`, que fica) e volta ao branch original no sucesso e na falha. Arquivo não rastreado e não ignorado suja o carimbo `vcs.modified` (saída 5). Não rode o build com uma revisão ou outro agente escrevendo no clone.
+Antes de rodar: a HEAD precisa estar num branch (não destacada) e a árvore limpa, sem arquivo rastreado modificado nem arquivo não rastreado e não ignorado; senão sai 3 sem mexer em nada. O script troca para o branch do ref (quando o ref não é um branch local, cria `zero-databoar-build/<sha8>`, que fica) e volta ao branch original no sucesso e na falha. Arquivo não rastreado e não ignorado suja o carimbo `vcs.modified` (saída 5). Não rode o build com uma revisão ou outro agente escrevendo no clone.
 
 Variáveis: `ZERO_REPO` (o clone, padrão `~/Projects/dev/zero`), `ZERO_DATABOAR_DEST` e `ZERO_DATABOAR_LABELS` (tabela de rótulos; sem a variável, vale `build/patch-labels.tsv` do ref construído).
 
@@ -64,8 +64,8 @@ Cada caminho listado vai para a seção do patch a que pertence, ou para `ignore
 | Saída | Causa |
 |---|---|
 | 0 | construído (e instalado, sem `--no-install`) |
-| 2 | opção desconhecida |
-| 3 | ref ou tabela de rótulos ausente, ou falha de git |
+| 2 | opção desconhecida, variável de worktree removida definida (o script avisa "worktree builds were removed"), ou modo de teste sem `ZERO_DATABOAR_DEST` |
+| 3 | HEAD destacada, árvore suja, ref ou tabela de rótulos ausente, ou falha de git |
 | 4 | caminho que difere do upstream e não está em rótulo (`--check-labels` mostra qual) |
 | 5 | o binário não bate com a versão ou com o commit |
 | 6 | rótulo já absorvido pelo upstream, ao construir o `main` |

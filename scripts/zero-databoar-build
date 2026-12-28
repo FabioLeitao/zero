@@ -74,26 +74,41 @@ if [[ -n "${ZERO_DATABOAR_WT:-}" ]]; then
 fi
 [[ "$(git_r rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] || { echo "ERROR: $REPO is not a git work tree" >&2; exit 3; }
 ORIGINAL_BRANCH=""
+if [[ "$TEST_MODE" == 1 ]] && ((INSTALL)) && [[ -z "${ZERO_DATABOAR_DEST:-}" ]]; then
+  echo "ERROR: test mode needs ZERO_DATABOAR_DEST to install" >&2
+  exit 2
+fi
+tree_state() { git_r status --porcelain --untracked-files=all; }
 if ((PRINT_ONLY == 0 && CHECK_ONLY == 0)); then
-  ORIGINAL_BRANCH=$(git_r symbolic-ref --quiet --short HEAD) || { echo "ERROR: detached HEAD: switch to a branch before building" >&2; exit 3; }
-  dirty=$(git_r status --porcelain --untracked-files=no)
-  [[ -z "$dirty" ]] || { printf 'ERROR: tracked files are modified in %s:\n%s\n' "$REPO" "$dirty" >&2; exit 3; }
+  head_ref=$(git_r symbolic-ref --quiet HEAD) || { echo "ERROR: detached HEAD: switch to a branch before building" >&2; exit 3; }
+  ORIGINAL_BRANCH=${head_ref#refs/heads/}
+  # Untracked files stamp the binary vcs.modified=true, so refuse them before building.
+  dirty=$(tree_state)
+  [[ -z "$dirty" ]] || { printf 'ERROR: %s is not clean:\n%s\n' "$REPO" "$dirty" >&2; exit 3; }
 fi
 
 LABELS_TMP=""
 SWITCHED=0
+BUILD_OK=0
 on_exit() {
   local rc=$?
   trap - EXIT
-  if ((SWITCHED)) && ! git_r switch -q "$ORIGINAL_BRANCH"; then
-    echo "ERROR: could not restore branch $ORIGINAL_BRANCH; now on '$(git_r branch --show-current)'" >&2
-    git_r status --porcelain --untracked-files=no >&2 || true
-    rc=8
+  trap '' INT TERM HUP
+  if ((SWITCHED)); then
+    git_r switch -q "$ORIGINAL_BRANCH" || true
+    # Judge by the state of the clone: switch can fail after moving HEAD (hooks).
+    if [[ "$(git_r symbolic-ref --quiet HEAD)" != "refs/heads/$ORIGINAL_BRANCH" || -n "$(git_r status --porcelain --untracked-files=no)" ]]; then
+      echo "ERROR: could not restore branch $ORIGINAL_BRANCH; now on '$(git_r branch --show-current)'" >&2
+      git_r status --porcelain --untracked-files=no >&2 || true
+      rc=8
+    fi
   fi
   [[ -z "$LABELS_TMP" ]] || rm -f "$LABELS_TMP"
+  ((BUILD_OK == 0 || rc != 0)) || echo "### ZERO_DATABOAR_BUILD_OK" >&2
   exit "$rc"
 }
 trap on_exit EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # Test-only failure injection, to prove the branch is restored.
@@ -264,6 +279,8 @@ echo "version: $VERSION" >&2
 if ((PRINT_ONLY)); then echo "$VERSION"; exit 0; fi
 
 say "switch the clone to the branch of $REF"
+# Set before switching: a signal or a failing hook can stop us after HEAD moved.
+SWITCHED=1
 if git_r show-ref --verify -q "refs/heads/$REF"; then
   git_r switch -q "$REF"
 else
@@ -277,7 +294,6 @@ else
   fi
   echo "temporary branch kept: $BUILD_BRANCH" >&2
 fi
-SWITCHED=1
 cd "$REPO"
 [[ "$(git rev-parse HEAD)" == "$REF_COMMIT" ]] || { echo "ERROR: HEAD is not $REF_COMMIT after the switch" >&2; exit 3; }
 # Untracked or ignored sources would be compiled in without showing in the commit.
@@ -310,12 +326,8 @@ else
 say "build"
 go run ./cmd/zero-release build --version "$VERSION" -o "$OUT" >&2
 
-fail_at build
-
 say "smoke"
 go run ./cmd/zero-release smoke --binary "$OUT" --version "$VERSION" >&2
-
-fail_at smoke
 
 say "check stamp"
 got=$("$OUT" --version)
@@ -323,8 +335,6 @@ got=$("$OUT" --version)
 go version -m "$OUT" | grep -q "vcs.revision=$(git rev-parse HEAD)" || { echo "ERROR: vcs.revision mismatch" >&2; exit 5; }
 go version -m "$OUT" | grep -q 'vcs.modified=false' || { echo "ERROR: vcs.modified is not false" >&2; exit 5; }
 echo "ok: $got" >&2
-
-fail_at stamp
 
 say "govulncheck (binary)"
 # Deterministic local CI on what will be installed: the binary's own standard library and modules.
@@ -343,20 +353,16 @@ else
   exit 7
 fi
 
-fail_at govuln
-
 say "gosec (advisory, packages changed from the upstream base)"
 if command -v gosec >/dev/null 2>&1; then
   mapfile -t changed_pkgs < <(git diff --name-only "$BASE" "$REF_COMMIT" -- '*.go' | xargs -r -n1 dirname | sort -u | sed 's#^#./#')
   if ((${#changed_pkgs[@]})); then
     # Summary only: the full report is long. Run `gosec ./<pkg>` to read the findings.
-    gosec -quiet -nocolor -no-fail "${changed_pkgs[@]}" 2>&1 | grep -E '^\s*(Issues|Files|Lines)' >&2 || true
+    gosec -quiet -no-fail "${changed_pkgs[@]}" 2>&1 | grep -E '^\s*(Issues|Files|Lines)' >&2 || true
   fi
 else
   echo "WARNING: gosec not found in PATH; skipped (advisory)" >&2
 fi
-
-fail_at gosec
 
 say "sandbox companion"
 CGO_ENABLED=0 go build -trimpath -o "$SANDBOX_OUT" ./cmd/zero-linux-sandbox >&2
@@ -427,4 +433,4 @@ if ! grep -qxF "$ALIAS_LINE" "$ALIASES" 2>/dev/null; then
 fi
 resolved=$(PATH="$PATH" command -v zero || true)
 [[ "$resolved" == "$DEST" ]] || echo "WARNING: \`zero\` in PATH resolves to '$resolved', not $DEST" >&2
-echo "### ZERO_DATABOAR_BUILD_OK" >&2
+BUILD_OK=1

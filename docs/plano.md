@@ -114,6 +114,8 @@ Por que 3 e 4 separadas: o fluxo exige o desenho e os testes mesclados antes de 
 - **2.17** [aberta em 30/nov] *(gestão)* Ritual do PM do PA no repo: `docs/ops/PM_RITUAL_PROJECTAGENTS.md` (sequenciamento, regras duras e limites do harness aprendidos nas rodadas de 18/nov a 30/nov), como o boar-pm fez no data-boar (#2412). Documentação só; sem desenho nem testes do QA (trilha rápida).
 
 **Dev externo da 2.1: Cursor, com justificativa por escrito.** O Cursor é eventual neste repo (só se crítico ou pedido pelo operador). Aqui o operador pediu: a tarefa é pequena e sensível, porque a falha seria deixar um valor controlado por um gateway chegar a um terminal; o operador tem franquia no Cursor. **Reserva: OpenCode**, se a franquia acabar. O `backend-dev-senior` do PA é Python + Docker, e o zero é Go.
+- **2.18** [#78, aberta] *(backend, só no fork)* Sync do `upstream/main` para o `main` do fork (28/dez: 116 atrás, 198 à frente, 5 arquivos em conflito). Depende da 2.12. Pedido do operador em 28/dez.
+- **2.19** [#79, aberta] *(backend, só no fork, origem upstream #1217 `issue-approved`)* MCP: negociar a versão do protocolo. Depende da 2.18 (se o upstream #1246 entrar antes, fecha pelo sync).
 
 ## Testes (para o QA, caixa-preta, antes da implementação da 2.1)
 Cada teste dá o resultado esperado e o requisito que cobre. Regra do AGENTS.md: o teste tem de falhar no código sem a mudança, pelo motivo declarado, e não pode ser barrado por uma guarda anterior; hermético (sem tocar a config, o cache ou o estado do desenvolvedor: redirecionar `HOME` e `XDG_*`).
@@ -134,8 +136,6 @@ Cada teste dá o resultado esperado e o requisito que cobre. Regra do AGENTS.md:
 - **Nenhuma no momento.** O `TestRelativeAgeFormatsLastActivity` (`internal/tui`) não depende da data: depende do fuso. Com `TZ=UTC` (o runner do CI) passa; com `America/Sao_Paulo` (-03) falha com `session_test.go:1331: last year: sessionAge = "2025-05-31", want "2025-06-01"`, no `upstream/main` `5942518f` limpo (passa em `Asia/Kolkata` e `Pacific/Auckland`). O `zero-gate` roda com `TZ=UTC`. Issue no upstream: **Twigpine/zero#1229**, aberta em 2026-11-16 com ordem explícita do operador; sem PR até o label `issue-approved`.
 - **`lint-static`** (baseline adotado no `zero-gate`; o operador mesclou o #28 com saída 3): 6 achados do staticcheck, 4 idênticos no `upstream/main` (`installtest/workflow_permissions_test.go`, `proxydial/proxydial.go` duas vezes, `tools/web_fetch.go`) e 2 do fork nos testes do `acphard` (`acp/agent_test.go`, `acp/jsonrpc_test.go`). O achado de `update/update.go` está coberto por `//nolint` e não aparece. O CI do upstream trata o `lint-static` como advisory.
 - **Ambiente do T14 (já tratado no wrapper, sem afrouxar nada):** `$HOME` é repo git; o teste `TestBashToolRunsWithHostSandboxBackendWhenAvailable` deixa um `.git` no `TMPDIR` quando o helper de sandbox está no `PATH`; hook do operador em `~/.config/zero/hooks.json`.
-- **2.18** [#78, aberta] *(backend, só no fork)* Sync do `upstream/main` para o `main` do fork (28/dez: 116 atrás, 198 à frente, 5 arquivos em conflito). Depende da 2.12. Pedido do operador em 28/dez.
-- **2.19** [#79, aberta] *(backend, só no fork, origem upstream #1217 `issue-approved`)* MCP: negociar a versão do protocolo. Depende da 2.18 (se o upstream #1246 entrar antes, fecha pelo sync).
 
 ## Versões
 Não se aplica: sem builder, deployer ou documentador. Binário por `~/.local/bin/zero-databoar-build`.
