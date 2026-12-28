@@ -64,6 +64,8 @@ go.mod
 go.sum
 build
 scripts/zero-databoar-build
+README.md
+README_ZH.md
 internal/buildlocal
 
 ustats:
