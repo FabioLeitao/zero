@@ -44,19 +44,18 @@ internal/zeroruntime/collect_cancel_test.go
 internal/cli/usage.go
 internal/cli/usage_test.go
 internal/acp/usage_test.go
+internal/providers/openai/sync_fork_patches_test.go
 
 sbxcompanion:
 Makefile
 
-acphard:
+acpspec:
 internal/acp/agent.go
-internal/acp/agent_test.go
-internal/acp/jsonrpc.go
-internal/acp/jsonrpc_test.go
-.gitignore
+internal/acp/spec_draft_test.go
 
 ignore:
 .claude
+.gitignore
 docs
 internal/acceptance
 aceitacao
@@ -88,8 +87,6 @@ internal/cli/exec.go
 internal/cli/exec_spec_test.go
 internal/tui/spec_mode.go
 
-writebom:
-internal/tools/write_file.go
-internal/tools/write_tools_test.go
+fmtmode:
 internal/tools/format_on_write.go
 internal/tools/format_on_write_test.go
