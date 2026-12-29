@@ -18,6 +18,8 @@ type toolState struct {
 	calls          map[int]*pendingToolCall
 	think          thinkTagSplitter
 	parseThinkTags bool
+	// reasoning is the streamed reasoning_content, see Provider.reasoningBlocks.
+	reasoning strings.Builder
 	// finishReason holds the normalized terminal stop reason (zeroruntime
 	// FinishReason*) when the response ended abnormally (length/content_filter),
 	// so the provider can attach it to the done event. Empty for a normal finish.
@@ -35,6 +37,12 @@ type toolState struct {
 	// pendingUsage holds a usage event waiting to be sent, so it can be updated
 	// with the final resolvedModel before emission.
 	pendingUsage *zeroruntime.Usage
+	// answered is set with the first piece of an answer, also when it is still held
+	// back. From then on the request must not be sent again.
+	answered bool
+	// refusal is the error of a request that was refused before that. It has not
+	// been passed on.
+	refusal *zeroruntime.StreamEvent
 }
 
 type pendingToolCall struct {
