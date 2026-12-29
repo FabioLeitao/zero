@@ -64,6 +64,8 @@ go.mod
 go.sum
 build
 scripts/zero-databoar-build
+README.md
+README_ZH.md
 internal/buildlocal
 
 ustats:
@@ -71,6 +73,12 @@ internal/usage/activity.go
 internal/usage/activity_test.go
 internal/cli/usage_activity.go
 internal/cli/usage_activity_test.go
+internal/cli/usage_activity_evidence.go
+internal/cli/usage_events_fixture.go
+internal/usage/activity_evidence.go
+internal/usage/activity_evidence_test.go
+internal/providers/anthropic/provider_test.go
+.gitattributes
 internal/cli/usage.go
 
 specmode:

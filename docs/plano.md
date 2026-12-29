@@ -9,6 +9,10 @@ O `FabioLeitao/zero` é o fork do `Twigpine/zero` (Go) com patches próprios ain
 
 **Regra nº 1:** nada é escrito no upstream sem o "vai" explícito do operador (ver `docs/operacao.md`). **Regra nº 2:** o `cyber-senior` roda a cada SHA entregue, antes do revisor.
 
+## Estado em 2026-12-28
+
+Ordem da fila: **2.12** (liberada, OpenCode) → **2.18** sync → **2.8** (`ghnet` cobre o upstream #1237; `credcarve`) → 2.13, P1. #1148 já está no fork (PR upstream #1234 aprovada por gnanam1990 em 24/dez, ainda `BLOCKED`).
+
 ## Estado em 2026-12-02
 **2.9 (#52) — implementação completa, correção do revisor em andamento.** Cursor implementou via TDD: PR #75 (`Fixes #52`), HEAD `e88a70c2`, gate `ZERO_GATE_EXIT=3` (só baseline lint), push feito. **Bugbot (2 rodadas, achado HIGH em cada):** (1) trend divergia de `toolEvidence` para erro sem `meta` → corrigido com `accumulateToolEvidence` (`6a4f1f3a`); (2) detecção de `meta` por substring no payload cru → corrigida com `toolResultPayloadHasMetaKey` (JSON estrutural, `e8000f26`) + teste `TestD2_9_22`. **Cyber-senior em `e88a70c2`** (papel assumido pelo PM; cano com env explícito): 7 alegações → **5 refutadas** (3 em código de teste; 1 comportamento por desenho — o KP não leu o contrato), **2 mantidas** como recomendação funcional (caminho de fixture sem filtro de sessão; fallback de data sem validação), **sem advisory**; comentário de triagem + 2 reviews inline publicados na PR. **Revisor-senior: `corrigir antes de mesclar`** — B1 camada ANSI de 16 cores sem teste (D2.9-16..20 ausentes), B2 barra fora do desenho (fórmula errada, 15/16 escura), B3 `NO_COLOR` desliga unicode (R19/R21), B4 desvio do TDD a declarar na PR, B5 A2.9-9 circular (falta o reprocessamento real de 317 sessões); 12 sugestões. Correção despachada ao Cursor. **Instabilidade do cli cursor (grok 2.0.7):** pendura chamadas ao modelo em sub-tasks de busca (2× comprovado, `completion_seq` congelado); recuperação `ctrl+c` + reenvio; **2ª tentativa em andamento — 3ª só com ordem do operador** (opções (a) reiniciar cli, (b) trocar executor, (c) autorizar).
 
@@ -110,6 +114,8 @@ Por que 3 e 4 separadas: o fluxo exige o desenho e os testes mesclados antes de 
 - **2.17** [aberta em 30/nov] *(gestão)* Ritual do PM do PA no repo: `docs/ops/PM_RITUAL_PROJECTAGENTS.md` (sequenciamento, regras duras e limites do harness aprendidos nas rodadas de 18/nov a 30/nov), como o boar-pm fez no data-boar (#2412). Documentação só; sem desenho nem testes do QA (trilha rápida).
 
 **Dev externo da 2.1: Cursor, com justificativa por escrito.** O Cursor é eventual neste repo (só se crítico ou pedido pelo operador). Aqui o operador pediu: a tarefa é pequena e sensível, porque a falha seria deixar um valor controlado por um gateway chegar a um terminal; o operador tem franquia no Cursor. **Reserva: OpenCode**, se a franquia acabar. O `backend-dev-senior` do PA é Python + Docker, e o zero é Go.
+- **2.18** [#78, aberta] *(backend, só no fork)* Sync do `upstream/main` para o `main` do fork (28/dez: 116 atrás, 198 à frente, 5 arquivos em conflito). Depende da 2.12. Pedido do operador em 28/dez.
+- **2.19** [#79, aberta] *(backend, só no fork, origem upstream #1217 `issue-approved`)* MCP: negociar a versão do protocolo. Depende da 2.18 (se o upstream #1246 entrar antes, fecha pelo sync).
 
 ## Testes (para o QA, caixa-preta, antes da implementação da 2.1)
 Cada teste dá o resultado esperado e o requisito que cobre. Regra do AGENTS.md: o teste tem de falhar no código sem a mudança, pelo motivo declarado, e não pode ser barrado por uma guarda anterior; hermético (sem tocar a config, o cache ou o estado do desenvolvedor: redirecionar `HOME` e `XDG_*`).

@@ -8,3 +8,4 @@
 - **Pendências ativas**: pós-correção da #75 → pré-checagem → revisor (rodada 2) → merge → fechar #52; depois 2.8 (#51), 2.13 (#56), 2.12 (#55) — desenhos e testes já mesclados; follow-up de auditoria: eventos `merge`/`desenho-pronto` faltando em PRs mescladas (auditoria de 01/dez).
 - **Upstream (02/dez)**: 9 issues approved — todas com PR alheia, resolvidas, ou não aplicáveis ao nosso ambiente (mapa completo no comentário da issue #22 do fork, 01/dez); PR #1234 (rmodel) aguarda mantenedor.
 - **Regras do operador que viraram o dia**: merge de PR pronta não exige mais "vai" por PR (ordem 01/dez, no CLAUDE.md do operador); artefatos do PM (PDFs, memória) entram na PR épica do dev por ordem dele.
+- [Rodada 28/dez](project_zero_rodada_20261228.md) — 2.12 no OpenCode; sync do fork e #1237/#1217 na fila

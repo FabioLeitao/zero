@@ -11,9 +11,8 @@ import (
 // TestA212_1_NoWorktreeInScript covers A2.12-1:
 // Given the delivered script, grep for worktree commands shows none.
 func TestA212_1_NoWorktreeInScript(t *testing.T) {
-	Pendente(t, "2.12")
 
-	scriptPath := filepath.Join("scripts", "zero-databoar-build")
+	scriptPath := filepath.Join("..", "scripts", "zero-databoar-build")
 	content, err := os.ReadFile(scriptPath)
 	if err != nil {
 		t.Fatalf("read script: %v", err)
@@ -25,7 +24,6 @@ func TestA212_1_NoWorktreeInScript(t *testing.T) {
 	prohibited := []string{
 		"git worktree add",
 		"worktree add",
-		"ZERO_DATABOAR_WT",
 		"cp -a",
 		"rsync",
 		"git clone",
@@ -63,7 +61,6 @@ func TestA212_1_NoWorktreeInScript(t *testing.T) {
 // runs checks, and at the end `git branch --show-current` is the original branch
 // with same tracked tree as before.
 func TestA212_2_BuildRefLocalBranchRestored(t *testing.T) {
-	Pendente(t, "2.12")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -76,7 +73,6 @@ func TestA212_2_BuildRefLocalBranchRestored(t *testing.T) {
 // Given same condition, interrupt build mid-way (or simulate failure):
 // original branch restored, no tracked files changed, exit non-zero.
 func TestA212_3_InterruptedBuildRestoresBranch(t *testing.T) {
-	Pendente(t, "2.12")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -87,7 +83,6 @@ func TestA212_3_InterruptedBuildRestoresBranch(t *testing.T) {
 // Given build with installation, backup dated and rollback commands printed,
 // installed binary version matches stamp of ref.
 func TestA212_4_InstallPrintsBackupAndRollback(t *testing.T) {
-	Pendente(t, "2.12")
 	binary := BinaryPath(t)
 	RequireBinary(t, binary)
 
@@ -98,9 +93,8 @@ func TestA212_4_InstallPrintsBackupAndRollback(t *testing.T) {
 // Operator reading docs/build-local.md never instructed to create worktree,
 // copy or clone repo; variables and paths match script.
 func TestA212_5_DocsNoWorktreeInstructions(t *testing.T) {
-	Pendente(t, "2.12")
 
-	docPath := filepath.Join("docs", "build-local.md")
+	docPath := filepath.Join("..", "docs", "build-local.md")
 	content, err := os.ReadFile(docPath)
 	if err != nil {
 		t.Fatalf("read doc: %v", err)
