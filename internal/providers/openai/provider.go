@@ -244,7 +244,6 @@ func (provider *Provider) stream(ctx context.Context, body []byte, sessionID str
 		return provider.emitPayload(ctx, data, state, events)
 	})
 	if errors.Is(err, providerio.ErrStreamIdle) || errors.Is(err, providerio.ErrStreamStalled) {
-		state.flushUsage(ctx, events, provider.model, state.resolvedModel)
 		state.flushBufferedContent(events)
 		state.closeBufferedOpen(events)
 		sendEvent(ctx, events, zeroruntime.StreamEvent{
@@ -254,21 +253,18 @@ func (provider *Provider) stream(ctx context.Context, body []byte, sessionID str
 		return nil
 	}
 	if err != nil {
-		state.flushUsage(ctx, events, provider.model, state.resolvedModel)
 		state.flushBufferedContent(events)
 		state.closeBufferedOpen(events)
 		sendEvent(ctx, events, zeroruntime.StreamEvent{Type: zeroruntime.StreamEventError, Error: providerio.ScanErrorMessage(err, provider.redact)})
 		return nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		state.flushUsage(ctx, events, provider.model, state.resolvedModel)
 		state.flushBufferedContent(events)
 		state.closeBufferedOpen(events)
 		sendEvent(ctx, events, zeroruntime.StreamEvent{Type: zeroruntime.StreamEventError, Error: provider.redact("provider stream error: " + ctxErr.Error())})
 		return nil
 	}
 	if !state.done {
-		state.flushUsage(ctx, events, provider.model, state.resolvedModel)
 		state.flushContent(ctx, events)
 		state.closeOpen(ctx, events)
 		sendEvent(ctx, events, zeroruntime.StreamEvent{
@@ -333,7 +329,6 @@ func (provider *Provider) refused(status int, code, kind string) bool {
 func (provider *Provider) emitPayload(ctx context.Context, data string, state *toolState, events chan<- zeroruntime.StreamEvent) bool {
 	var chunk streamChunk
 	if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-		state.flushUsage(ctx, events, provider.model, state.resolvedModel)
 		state.flushContent(ctx, events)
 		state.closeOpen(ctx, events)
 		sendEvent(ctx, events, zeroruntime.StreamEvent{
@@ -344,7 +339,6 @@ func (provider *Provider) emitPayload(ctx context.Context, data string, state *t
 		return false
 	}
 	if chunk.Error != nil {
-		state.flushUsage(ctx, events, provider.model, state.resolvedModel)
 		state.flushContent(ctx, events)
 		state.closeOpen(ctx, events)
 		code, message := chunk.Error.code(), chunk.Error.Message
@@ -385,7 +379,7 @@ func (provider *Provider) emitChunk(
 		state.answered = true
 	}
 	for _, choice := range chunk.Choices {
-		if choice.Delta.Content != "" || choice.Delta.reasoningText() != "" || len(choice.Delta.ToolCalls) > 0 {
+		if choice.Delta.Content.text != "" || choice.Delta.reasoningText() != "" || len(choice.Delta.ToolCalls) > 0 {
 			state.answered = true
 		}
 		if reasoning := choice.Delta.reasoningText(); reasoning != "" {
@@ -395,8 +389,8 @@ func (provider *Provider) emitChunk(
 			})
 		}
 		state.reasoning.WriteString(choice.Delta.ReasoningContent)
-		if choice.Delta.Content != "" {
-			state.emitContent(ctx, events, choice.Delta.Content)
+		if choice.Delta.Content.text != "" {
+			state.emitContent(ctx, events, choice.Delta.Content.text)
 		}
 		for _, toolCall := range choice.Delta.ToolCalls {
 			state.applyDelta(ctx, toolCall, events)
@@ -410,24 +404,23 @@ func (provider *Provider) emitChunk(
 		}
 	}
 
-	// Flush pending usage with pendingModel BEFORE updating resolvedModel.
-	// This ensures earlier usage chunks are attributed to the model they were
-	// originally associated with, not the later model that may appear in this chunk.
-	if chunk.Usage != nil {
-		state.flushUsage(ctx, events, provider.model, state.pendingModel)
-		if m := zeroruntime.SanitizeResolvedModel(string(chunk.Model)); m != "" {
-			state.resolvedModel = m
-		}
-		state.pendingModel = state.resolvedModel
-		state.pendingUsage = &zeroruntime.Usage{
-			PromptTokens:      chunk.Usage.PromptTokens,
-			CompletionTokens:  chunk.Usage.CompletionTokens,
-			CachedInputTokens: chunk.Usage.PromptTokensDetails.CachedTokens,
-			CacheWriteTokens:  chunk.Usage.PromptTokensDetails.CacheWriteTokens,
-			ReasoningTokens:   chunk.Usage.CompletionTokensDetails.ReasoningTokens,
-		}
-	} else if m := zeroruntime.SanitizeResolvedModel(string(chunk.Model)); m != "" {
+	if m := zeroruntime.SanitizeResolvedModel(string(chunk.Model)); m != "" {
 		state.resolvedModel = m
+	}
+
+	if chunk.Usage != nil {
+		sendEvent(ctx, events, zeroruntime.StreamEvent{
+			Type: zeroruntime.StreamEventUsage,
+			Usage: zeroruntime.Usage{
+				PromptTokens:      chunk.Usage.PromptTokens,
+				CompletionTokens:  chunk.Usage.CompletionTokens,
+				CachedInputTokens: chunk.Usage.PromptTokensDetails.CachedTokens,
+				CacheWriteTokens:  chunk.Usage.PromptTokensDetails.CacheWriteTokens,
+				ReasoningTokens:   chunk.Usage.CompletionTokensDetails.ReasoningTokens,
+				ResolvedModel:     zeroruntime.ResolvedModelAttribution(provider.model, state.resolvedModel),
+				ModelReported:     state.resolvedModel != "",
+			},
+		})
 	}
 }
 
@@ -435,7 +428,10 @@ func (delta streamDelta) reasoningText() string {
 	if delta.ReasoningContent != "" {
 		return delta.ReasoningContent
 	}
-	return delta.Reasoning
+	if delta.Reasoning != "" {
+		return delta.Reasoning
+	}
+	return delta.Content.thinking
 }
 
 // reasoningBlocks keeps the reasoning_content of a response with tool calls. DeepSeek
