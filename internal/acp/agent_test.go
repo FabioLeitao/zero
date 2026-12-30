@@ -109,6 +109,7 @@ type clientHarness struct {
 	client        *Conn
 	updates       chan string
 	notifications chan ContentChunk
+	thoughts      chan string
 	// tools carries replayed and live tool-call notifications. They are a
 	// different wire shape from a message chunk, so decoding them into
 	// ContentChunk would silently blank every field the assertions need.
@@ -116,7 +117,9 @@ type clientHarness struct {
 	stop  func()
 }
 
-func newHarness(t *testing.T, deps Deps) *clientHarness {
+// newHarness calls beforeServe, if given, before the agent starts to read: a
+// handler must not be replaced after that.
+func newHarness(t *testing.T, deps Deps, beforeServe ...func(*Agent)) *clientHarness {
 	t.Helper()
 	ar, bw := io.Pipe() // agent -> client
 	br, aw := io.Pipe() // client -> agent
@@ -124,7 +127,7 @@ func newHarness(t *testing.T, deps Deps) *clientHarness {
 	client := NewConn(br, bw)
 	a := NewAgent(agentConn, deps)
 
-	h := &clientHarness{agent: a, agentConn: agentConn, client: client, updates: make(chan string, 128), notifications: make(chan ContentChunk, 128), tools: make(chan ToolCallUpdate, 128)}
+	h := &clientHarness{agent: a, agentConn: agentConn, client: client, updates: make(chan string, 128), notifications: make(chan ContentChunk, 128), thoughts: make(chan string, 128), tools: make(chan ToolCallUpdate, 128)}
 	client.HandleNotify(MethodSessionUpdate, func(_ context.Context, params json.RawMessage) {
 		// Decode the discriminator ALONE first. ContentChunk and ToolCallUpdate
 		// disagree on the shape of "content" (a block vs an array of them), so
@@ -157,11 +160,17 @@ func newHarness(t *testing.T, deps Deps) *clientHarness {
 		if probe.Update.SessionUpdate == UpdateAgentMessageChunk || probe.Update.SessionUpdate == UpdateUserMessageChunk {
 			h.notifications <- probe.Update
 		}
+		if probe.Update.SessionUpdate == UpdateAgentThoughtChunk {
+			h.thoughts <- probe.Update.Content.Text
+		}
 		if probe.Update.SessionUpdate == UpdateAgentMessageChunk {
 			h.updates <- probe.Update.Content.Text
 		}
 	})
 
+	for _, prepare := range beforeServe {
+		prepare(a)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { _ = a.Serve(ctx) }()
 	go func() { _ = client.Serve(ctx) }()
@@ -177,7 +186,9 @@ func TestACPEndToEndPrompt(t *testing.T) {
 	h := newHarness(t, testDeps(t))
 	defer h.stop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// On Windows the first prompt of the process also starts PowerShell to see
+	// whether it works, which may take 10 seconds on a busy machine.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	// initialize
@@ -2117,6 +2128,76 @@ func TestACPLoadDisambiguatesRepeatedStoredToolIDs(t *testing.T) {
 	}
 }
 
+// writeOnceProvider plays a model that creates one file and then stops.
+type writeOnceProvider struct{ requests int }
+
+func (p *writeOnceProvider) StreamCompletion(context.Context, zeroruntime.CompletionRequest) (<-chan zeroruntime.StreamEvent, error) {
+	p.requests++
+	events := []zeroruntime.StreamEvent{{Type: zeroruntime.StreamEventText, Content: "done"}}
+	if p.requests == 1 {
+		events = []zeroruntime.StreamEvent{
+			{Type: zeroruntime.StreamEventToolCallStart, ToolCallID: "call", ToolName: "write_file"},
+			{Type: zeroruntime.StreamEventToolCallDelta, ToolCallID: "call", ArgumentsFragment: `{"path":"new.txt","content":"hello\n"}`},
+			{Type: zeroruntime.StreamEventToolCallEnd, ToolCallID: "call"},
+		}
+	}
+	ch := make(chan zeroruntime.StreamEvent, len(events)+1)
+	for _, event := range append(events, zeroruntime.StreamEvent{Type: zeroruntime.StreamEventDone}) {
+		ch <- event
+	}
+	close(ch)
+	return ch, nil
+}
+
+// The file tools return the text of a change only to a run that asks for it, and
+// an editor needs that text to show the change.
+func TestACPPromptSendsTheTextOfAChange(t *testing.T) {
+	deps := testDeps(t)
+	deps.BuildWorkspace = func(_ context.Context, root string, _ config.ResolvedConfig, _ agent.PermissionMode) (*Workspace, error) {
+		registry := tools.NewRegistry()
+		registry.Register(tools.NewScopedWriteFileTool(root, nil))
+		return &Workspace{Registry: registry}, nil
+	}
+	deps.RunAgent = func(ctx context.Context, prompt string, _ zeroruntime.Provider, opts agent.Options) (agent.Result, error) {
+		opts.PermissionMode = agent.PermissionModeFullAuto
+		return agent.Run(ctx, prompt, &writeOnceProvider{}, opts)
+	}
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, deps)
+	defer h.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var created NewSessionResult
+	if err := h.client.Call(ctx, MethodSessionNew, NewSessionParams{Cwd: workspace}, &created); err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	if err := h.client.Call(ctx, MethodSessionPrompt, PromptParams{
+		SessionID: created.SessionID,
+		Prompt:    []ContentBlock{{Type: "text", Text: "write the file"}},
+	}, &PromptResult{}); err != nil {
+		t.Fatalf("session/prompt: %v", err)
+	}
+	for {
+		select {
+		case update := <-h.tools:
+			if update.SessionUpdate != UpdateToolCallUpdate {
+				continue
+			}
+			content := update.Content
+			if len(content) != 2 || content[1].Type != "diff" || content[1].Path != filepath.Join(workspace, "new.txt") ||
+				content[1].OldText != nil || content[1].NewText == nil || *content[1].NewText != "hello\n" {
+				t.Fatalf("tool result content = %+v, want the output and the text of the new file", content)
+			}
+			return
+		case <-ctx.Done():
+			t.Fatal("the editor got no tool result")
+		}
+	}
+}
+
 // Drive the callback-to-store boundary through session/prompt rather than
 // seeding replay-shaped events by hand. A fresh agent must then reconstruct the
 // same call/result pair and changed-file locations from the durable log.
@@ -2922,7 +3003,17 @@ func TestACPCancelInterleavedSessionsCancelsBothPrompts(t *testing.T) {
 		return agent.Result{}, nil
 	}
 
-	h := newHarness(t, deps)
+	// Hold the first cancel back.
+	h := newHarness(t, deps, func(a *Agent) {
+		origCancel := a.conn.notifiers[MethodSessionCancel]
+		a.conn.HandleNotify(MethodSessionCancel, func(ctx context.Context, params json.RawMessage) {
+			if cancelCount.Add(1) == 1 {
+				close(firstCancelStarted)
+				<-holdFirstCancel
+			}
+			origCancel(ctx, params)
+		})
+	})
 	defer h.stop()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -2944,16 +3035,6 @@ func TestACPCancelInterleavedSessionsCancelsBothPrompts(t *testing.T) {
 	if err := h.client.Call(ctx, MethodSessionLoad, LoadSessionParams{SessionID: "sess-2", Cwd: root}, &load2); err != nil {
 		t.Fatalf("load sess-2: %v", err)
 	}
-
-	// Intercept cancel notification handler to delay the first cancel execution
-	origCancel := h.agent.conn.notifiers[MethodSessionCancel]
-	h.agent.conn.HandleNotify(MethodSessionCancel, func(ctx context.Context, params json.RawMessage) {
-		if cancelCount.Add(1) == 1 {
-			close(firstCancelStarted)
-			<-holdFirstCancel
-		}
-		origCancel(ctx, params)
-	})
 
 	type promptOutcome struct {
 		res PromptResult

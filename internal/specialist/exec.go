@@ -13,6 +13,7 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,14 +45,18 @@ type LaunchBackgroundFunc func(binaryPath string, args []string, outputFile stri
 type BackgroundManagerFunc func() (*background.Manager, error)
 
 type Executor struct {
-	NewSessionID          NewSessionIDFunc
-	WritePromptFile       WritePromptFileFunc
-	PromptFileMaxSize     int
-	Load                  LoadFunc
-	RunChild              RunChildFunc
-	LaunchBackground      LaunchBackgroundFunc
-	BinaryPath            string
-	Paths                 Paths
+	NewSessionID      NewSessionIDFunc
+	WritePromptFile   WritePromptFileFunc
+	PromptFileMaxSize int
+	Load              LoadFunc
+	RunChild          RunChildFunc
+	LaunchBackground  LaunchBackgroundFunc
+	BinaryPath        string
+	LoadOptions       LoadOptions
+	// TrustRoot is the directory children check workspace trust against when it
+	// is not the workspace they run in, as in a --worktree run. Empty means the
+	// workspace itself.
+	TrustRoot             string
 	SessionStore          *sessions.Store
 	BackgroundManager     *background.Manager
 	BackgroundManagerFunc BackgroundManagerFunc
@@ -195,6 +200,9 @@ type TaskRunOptions struct {
 	// sandboxed shell in the workspace (see BuildArgsInput.MemberAutonomy). Off
 	// for Task-tool specialists.
 	MemberAutonomy bool
+	// DisabledTools are the tools the parent run was told to hide. The child does
+	// not get them either.
+	DisabledTools []string
 	// Progress, when set, is called with each stream-json event emitted by the
 	// child process while it runs. nil is a no-op.
 	Progress func(streamjson.Event)
@@ -400,9 +408,7 @@ func (executor Executor) BuildArgs(input BuildArgsInput) (BuildArgsResult, error
 	} else {
 		args = append(args, "--session-title", name)
 	}
-	if cwd := strings.TrimSpace(input.Cwd); cwd != "" {
-		args = append(args, "--cwd", cwd)
-	}
+	args = executor.appendWorkspaceArgs(args, input.Cwd)
 	return BuildArgsResult{Args: args, SessionID: sessionID, PromptFile: promptFile}, nil
 }
 
@@ -459,15 +465,29 @@ func (executor Executor) BuildResumeArgs(input BuildResumeArgsInput) (BuildArgsR
 	if parentToolUseID := strings.TrimSpace(input.ParentToolUseID); parentToolUseID != "" {
 		args = append(args, "--calling-tool-use-id", parentToolUseID)
 	}
-	if cwd := strings.TrimSpace(input.Cwd); cwd != "" {
+	args = executor.appendWorkspaceArgs(args, input.Cwd)
+	return BuildArgsResult{Args: args, SessionID: sessionID, PromptFile: promptFile}, nil
+}
+
+// appendWorkspaceArgs names the directory a child runs in and, when they differ,
+// the directory its trust check applies to. The child does that check itself, so
+// this passes on where to look and not a verdict.
+func (executor Executor) appendWorkspaceArgs(args []string, cwd string) []string {
+	if cwd = strings.TrimSpace(cwd); cwd != "" {
 		args = append(args, "--cwd", cwd)
 	}
-	return BuildArgsResult{Args: args, SessionID: sessionID, PromptFile: promptFile}, nil
+	if executor.TrustRoot != "" {
+		args = append(args, "--trust-root", executor.TrustRoot)
+	}
+	return args
 }
 
 func (executor Executor) runFresh(ctx context.Context, params TaskParameters, options TaskRunOptions) (ExecResult, error) {
 	manifest, err := executor.freshManifest(params)
 	if err != nil {
+		return ExecResult{}, err
+	}
+	if manifest, err = withoutDisabledTools(manifest, options.DisabledTools); err != nil {
 		return ExecResult{}, err
 	}
 	built, err := executor.BuildArgs(BuildArgsInput{
@@ -486,6 +506,7 @@ func (executor Executor) runFresh(ctx context.Context, params TaskParameters, op
 	if err != nil {
 		return ExecResult{}, err
 	}
+	built.Args = appendDisabledToolSearch(built.Args, options.DisabledTools)
 	if params.RunInBackground {
 		return executor.runBackground(ctx, built, manifest, params, options)
 	}
@@ -507,20 +528,57 @@ func (executor Executor) freshManifest(params TaskParameters) (Manifest, error) 
 	return executor.loadManifest(params.Name)
 }
 
-func (executor Executor) runResume(ctx context.Context, params TaskParameters, options TaskRunOptions) (ExecResult, error) {
+// withoutDisabledTools takes the parent run's disabled tools away from a
+// specialist, and refuses one that would be left with none.
+func withoutDisabledTools(manifest Manifest, disabled []string) (Manifest, error) {
+	if len(disabled) == 0 {
+		return manifest, nil
+	}
+	allowed, err := resolvedToolAllowlist(manifest)
+	if err != nil {
+		return Manifest{}, err
+	}
+	manifest.ResolvedTools = slices.DeleteFunc(allowed, func(name string) bool {
+		return slices.Contains(disabled, name)
+	})
+	if len(manifest.ResolvedTools) == 0 {
+		return Manifest{}, fmt.Errorf("specialist %q has no tools left: this run's --disabled-tools covers all of them", manifest.Metadata.Name)
+	}
+	return manifest, nil
+}
+
+// appendDisabledToolSearch keeps tool_search hidden in a child. The child adds it
+// by itself, whatever its allow list says, so leaving it out is not enough. The
+// other disabled tools are not passed on: a child refuses to start when it is
+// given a tool name that it does not know.
+func appendDisabledToolSearch(args, disabled []string) []string {
+	if slices.Contains(disabled, tools.ToolSearchToolName) {
+		args = append(args, "--disabled-tools", tools.ToolSearchToolName)
+	}
+	return args
+}
+
+func (executor Executor) resumeManifest(params TaskParameters) (Manifest, error) {
 	session, err := executor.resumeSession(params.Resume)
 	if err != nil {
-		return ExecResult{}, err
+		return Manifest{}, err
 	}
 	specialistName := strings.TrimSpace(session.AgentName)
 	if specialistName == "" {
-		return ExecResult{}, fmt.Errorf("resume session %q does not identify a specialist", session.SessionID)
+		return Manifest{}, fmt.Errorf("resume session %q does not identify a specialist", session.SessionID)
 	}
 	if requestedName := strings.TrimSpace(params.Name); requestedName != "" && requestedName != specialistName {
-		return ExecResult{}, fmt.Errorf("resume session %q belongs to specialist %q, not %q", session.SessionID, specialistName, requestedName)
+		return Manifest{}, fmt.Errorf("resume session %q belongs to specialist %q, not %q", session.SessionID, specialistName, requestedName)
 	}
-	manifest, err := executor.loadManifest(specialistName)
+	return executor.loadManifest(specialistName)
+}
+
+func (executor Executor) runResume(ctx context.Context, params TaskParameters, options TaskRunOptions) (ExecResult, error) {
+	manifest, err := executor.resumeManifest(params)
 	if err != nil {
+		return ExecResult{}, err
+	}
+	if manifest, err = withoutDisabledTools(manifest, options.DisabledTools); err != nil {
 		return ExecResult{}, err
 	}
 	built, err := executor.BuildResumeArgs(BuildResumeArgsInput{
@@ -538,6 +596,7 @@ func (executor Executor) runResume(ctx context.Context, params TaskParameters, o
 	if err != nil {
 		return ExecResult{}, err
 	}
+	built.Args = appendDisabledToolSearch(built.Args, options.DisabledTools)
 	return executor.runBuiltArgs(ctx, built, manifest, params, options, "resume", options.Progress)
 }
 
@@ -790,12 +849,17 @@ func (executor Executor) loadManifest(name string) (Manifest, error) {
 	if load == nil {
 		load = Load
 	}
-	result, err := load(LoadOptions{Paths: executor.Paths})
+	result, err := load(executor.LoadOptions)
 	if err != nil {
 		return Manifest{}, err
 	}
 	manifest, ok := Find(result, name)
 	if !ok {
+		for _, dropped := range result.Unavailable {
+			if dropped.Name == name {
+				return Manifest{}, fmt.Errorf("%s. Available: %s", dropped, availableSpecialistList(result))
+			}
+		}
 		// Corrective error: a model that invents a specialist name (e.g.
 		// "validator-runner", "file-writer") otherwise gets an opaque "not found"
 		// and keeps retrying made-up names. List the ACTUALLY-registered ones so it
