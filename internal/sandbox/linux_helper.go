@@ -57,13 +57,11 @@ type LinuxSandboxBwrapOptions struct {
 }
 
 type linuxSandboxBwrapPlan struct {
-	Args                   []string
-	ProtectedCreateTargets []string
+	Args []string
 }
 
 type linuxBwrapFilesystemPlan struct {
-	Args                   []string
-	ProtectedCreateTargets []string
+	Args []string
 }
 
 var linuxSandboxHelperCommand = findLinuxSandboxHelperCommand
@@ -221,8 +219,7 @@ func buildLinuxSandboxBwrapPlan(options LinuxSandboxBwrapOptions) (linuxSandboxB
 	}
 	args = append(args, innerArgs...)
 	return linuxSandboxBwrapPlan{
-		Args:                   args,
-		ProtectedCreateTargets: filesystemPlan.ProtectedCreateTargets,
+		Args: args,
 	}, nil
 }
 
@@ -270,7 +267,6 @@ func buildLinuxBwrapFilesystemPlan(profile PermissionProfile) linuxBwrapFilesyst
 	}
 
 	args := []string{}
-	protectedCreateTargets := []string{}
 	if linuxProfileHasFullReadRoot(fs) {
 		args = append(args, "--ro-bind", "/", "/", "--dev", "/dev")
 	} else {
@@ -298,12 +294,7 @@ func buildLinuxBwrapFilesystemPlan(profile PermissionProfile) linuxBwrapFilesyst
 			args = appendReadOnlyLinuxPathArgs(args, subpath)
 		}
 		for _, name := range root.ProtectedMetadataNames {
-			path := filepath.Join(root.Root, name)
-			if pathExists(path) {
-				args = appendReadOnlyLinuxPathArgs(args, path)
-			} else {
-				protectedCreateTargets = append(protectedCreateTargets, path)
-			}
+			args = appendReadOnlyLinuxPathArgs(args, filepath.Join(root.Root, name))
 		}
 	}
 	for _, path := range fs.DenyWrite {
@@ -330,8 +321,7 @@ func buildLinuxBwrapFilesystemPlan(profile PermissionProfile) linuxBwrapFilesyst
 		args = appendUnreadableLinuxPathArgs(args, path, fs.DenyReadCarveouts)
 	}
 	return linuxBwrapFilesystemPlan{
-		Args:                   args,
-		ProtectedCreateTargets: dedupeStrings(protectedCreateTargets),
+		Args: args,
 	}
 }
 
