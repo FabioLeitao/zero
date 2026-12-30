@@ -177,3 +177,53 @@ func TestGitMountPointsNeedTheLock(t *testing.T) {
 		t.Fatalf("held = %v, error = %v, want an error that names the folder", held, err)
 	}
 }
+
+func metadataProfile(root string) PermissionProfile {
+	profile := gitMountPointProfile(root)
+	profile.FileSystem.WriteRoots[0].ProtectedMetadataNames = sandboxFullyProtectedMetadataNames
+	return profile
+}
+
+func TestProtectedMetadataMountPointsAreRemoved(t *testing.T) {
+	mounts := []string{".zero/", ".agents/"}
+	for name, test := range map[string]struct {
+		before, during, after []string
+	}{
+		"missing":              {nil, mounts, []string{}},
+		"left by an older run": {mounts, nil, []string{}},
+		"written by the host":  {nil, append([]string{".zero/specs/a.md"}, mounts...), []string{".zero/", ".zero/specs/", ".zero/specs/a.md"}},
+		"there before":         {[]string{".zero/hooks.json"}, []string{".agents/"}, []string{".zero/", ".zero/hooks.json"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			makeTree(t, root, test.before...)
+			held, err := holdGitMountPoints(metadataProfile(root), time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			makeTree(t, root, test.during...)
+			releaseGitMountPoints(held)
+			if got := treeOf(t, root); !slices.Equal(got, test.after) {
+				t.Errorf("left %q, want %q", got, test.after)
+			}
+		})
+	}
+}
+
+// The link needs a lock on the folder it leads to, which can be the root itself.
+func TestProtectedMetadataNextToALinkedGit(t *testing.T) {
+	root := t.TempDir()
+	makeTree(t, root, "real/config")
+	if err := os.Symlink("real", filepath.Join(root, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	held, err := holdGitMountPoints(metadataProfile(root), time.Second)
+	if err != nil || len(held) != 2 {
+		t.Fatalf("held = %v, error = %v, want both locks", held, err)
+	}
+	makeTree(t, root, ".zero/", ".agents/")
+	releaseGitMountPoints(held)
+	if !missing(filepath.Join(root, ".zero")) || !missing(filepath.Join(root, ".agents")) {
+		t.Fatalf("left %q", treeOf(t, root))
+	}
+}

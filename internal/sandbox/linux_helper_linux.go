@@ -3,6 +3,7 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -57,13 +58,36 @@ func RunLinuxSandboxHelper(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, LinuxSandboxHelperName+": bubblewrap is not available: "+err.Error())
 		return 125
 	}
-	if len(bwrapPlan.ProtectedCreateTargets) > 0 || len(mountPoints) > 0 {
-		return runLinuxSandboxWithProtectedCreateMonitor(bwrapPath, bwrapPlan, config.PolicyReportPath, stderr)
+	if len(mountPoints) > 0 {
+		return runBubblewrap(bwrapPath, bwrapPlan.Args, stderr)
 	}
 	if err := syscall.Exec(bwrapPath, append([]string{"bwrap"}, bwrapPlan.Args...), os.Environ()); err != nil {
 		fmt.Fprintln(stderr, LinuxSandboxHelperName+": exec bubblewrap: "+err.Error())
 		return 126
 	}
+	return 126
+}
+
+// runBubblewrap stays around, unlike an exec, to clean up after the command.
+func runBubblewrap(bwrapPath string, args []string, stderr io.Writer) int {
+	command := exec.Command(bwrapPath, args...)
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = stderr
+	command.Env = os.Environ()
+	if err := command.Start(); err != nil {
+		fmt.Fprintln(stderr, LinuxSandboxHelperName+": start bubblewrap: "+err.Error())
+		return 126
+	}
+	err := command.Wait()
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	fmt.Fprintln(stderr, LinuxSandboxHelperName+": wait for bubblewrap: "+err.Error())
 	return 126
 }
 
