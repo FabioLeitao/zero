@@ -20,32 +20,6 @@
 #   from upstream/main stops the build (exit 6, herding-vicuna#42). The
 #   patch was likely absorbed upstream; remove the label from this file.
 
-rmodel:
-internal/zeroruntime/types.go
-internal/zeroruntime/helpers.go
-internal/zeroruntime/provider_test.go
-internal/usage/report.go
-internal/usage/report_test.go
-internal/usage/token_economy_test.go
-internal/providers/openai/provider.go
-internal/providers/openai/codex_responses.go
-internal/providers/openai/tool_state.go
-internal/providers/openai/types.go
-internal/providers/openai/provider_test.go
-internal/providers/openai/codex_terminal_test.go
-internal/providers/openai/provider_resolved_model_test.go
-internal/providers/openai/resolved_model_nonstring_test.go
-internal/providers/openai/provider_late_model_test.go
-internal/usage/report_resolved_display_test.go
-internal/usage/report_resolved_review_test.go
-internal/zeroruntime/resolved_model.go
-internal/zeroruntime/resolved_model_test.go
-internal/zeroruntime/collect_cancel_test.go
-internal/cli/usage.go
-internal/cli/usage_test.go
-internal/acp/usage_test.go
-internal/providers/openai/sync_fork_patches_test.go
-
 sbxcompanion:
 Makefile
 

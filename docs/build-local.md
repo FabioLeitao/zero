@@ -36,14 +36,14 @@ Variáveis: `ZERO_REPO` (o clone, padrão `~/Projects/dev/zero`), `ZERO_DATABOAR
 
 ## Como ler a versão
 
-`0.15.1+up.71.1bcfe127.databoar.78f9b53c.rmodel.sbxcompanion.acpspec.ustats.specmode.fmtmode`
+`0.16.0+up.0.3f422604.databoar.a05ea5ca.sbxcompanion.acpspec.ustats.specmode.fmtmode`
 
 | Parte | Significa |
 |---|---|
-| `0.15.1` | a última tag do upstream contida no ref (o `merge-base` com o `upstream/main`) |
-| `up.71.1bcfe127` | commits do upstream depois da tag (71) e o commit-base |
-| `databoar.78f9b53c` | o commit do fork que foi construído (bate com `vcs.revision`) |
-| `rmodel`, `sbxcompanion`, `acpspec`, `ustats`, `specmode`, `fmtmode` | patches que ainda **só existem no fork**: o rótulo aparece enquanto os arquivos dele diferirem do upstream |
+| `0.16.0` | a última tag do upstream contida no ref (o `merge-base` com o `upstream/main`) |
+| `up.0.3f422604` | commits do upstream depois da tag (0) e o commit-base |
+| `databoar.a05ea5ca` | o commit do fork que foi construído (bate com `vcs.revision`) |
+| `sbxcompanion`, `acpspec`, `ustats`, `specmode`, `fmtmode` | patches que ainda **só existem no fork**: o rótulo aparece enquanto os arquivos dele diferirem do upstream |
 
 Um rótulo some sozinho quando o upstream absorve o patch. Ao construir o `main`, um rótulo que não difere mais do upstream **falha o build** (saída 6): é o aviso para tirá-lo de `build/patch-labels.tsv`.
 
