@@ -256,7 +256,7 @@ func TestCollectStreamMergesMixedUsageSnapshots(t *testing.T) {
 	}
 }
 
-func TestD2_1_14_MergeUsageSnapshotResolvedModel(t *testing.T) {
+func TestMergeUsageSnapshotResolvedModel(t *testing.T) {
 	t.Parallel()
 	t.Run("last-non-empty-wins", func(t *testing.T) {
 		t.Parallel()
@@ -293,7 +293,7 @@ func TestD2_1_14_MergeUsageSnapshotResolvedModel(t *testing.T) {
 	})
 }
 
-func TestD2_1_14_CollectStreamMergesResolvedModelFromFirstUsage(t *testing.T) {
+func TestCollectStreamMergesResolvedModelFromFirstUsage(t *testing.T) {
 	events := make(chan StreamEvent)
 	go func() {
 		defer close(events)
@@ -348,15 +348,6 @@ func TestCollectStreamReportsOneMergedUsageCallback(t *testing.T) {
 		collected.Usage.CacheWriteTokens != 10 ||
 		collected.Usage.ReasoningTokens != 4 {
 		t.Fatalf("merged usage = %#v", collected.Usage)
-	}
-}
-
-func TestMergeUsageSnapshotKeepsLastResolvedModel(t *testing.T) {
-	left := Usage{PromptTokens: 1, ResolvedModel: "router/alias"}
-	right := Usage{CompletionTokens: 2, ResolvedModel: "deepseek/deepseek-r1:free"}
-	merged := mergeUsageSnapshot(left, right)
-	if merged.ResolvedModel != "deepseek/deepseek-r1:free" {
-		t.Fatalf("ResolvedModel = %q, want deepseek/deepseek-r1:free", merged.ResolvedModel)
 	}
 }
 
