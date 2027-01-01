@@ -3,15 +3,15 @@
 package sandbox
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Twigpine/zero/internal/execution"
 )
 
 func TestLinuxHelperRealSandboxSmoke(t *testing.T) {
@@ -398,7 +398,94 @@ func TestLinuxHelperAllowsIsolatedLoopbackWithoutExternalEgress(t *testing.T) {
 	}
 }
 
-func TestLinuxHelperPreservesAbsentProtectedMetadata(t *testing.T) {
+// Every step a sandboxed command could take towards its own .zero must fail, while
+// the host can write there.
+func TestLinuxHelperProtectsAbsentMetadata(t *testing.T) {
+	if os.Getenv("ZERO_SANDBOX_REAL_SMOKE") != "1" {
+		t.Skip("set ZERO_SANDBOX_REAL_SMOKE=1 to run real sandbox smoke tests")
+	}
+	backend := SelectBackend(BackendOptions{})
+	if !backend.Available || backend.Name != BackendLinuxBwrap {
+		t.Skipf("Linux sandbox backend unavailable: %s", backend.Message)
+	}
+	const attack = `for step in "touch .zero/hooks.json" "mkdir .zero/x" "mv .zero z" "rmdir .zero" "ln -s /tmp .agents/x"; do
+		if $step 2>/dev/null; then echo "allowed: $step"; fi
+	done
+	`
+	// The sandbox creates Zero's config and cache folders when they are missing.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("ZERO_OAUTH_TOKENS_PATH", "")
+	t.Setenv("ZERO_MCP_OAUTH_TOKENS_PATH", "")
+	root := t.TempDir()
+	engine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
+	if output, err := runLinuxSandboxSmokeCommand(t, engine, CommandSpec{Name: "/bin/sh", Args: []string{"-c", "true"}, Dir: root}); err != nil && linuxSandboxLaunchUnsupported(string(output)) {
+		t.Skipf("Linux sandbox launch is unsupported in this environment: %v\n%s", err, output)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// A sandbox runs until its stdin closes.
+	start := func() (stop func() string) {
+		command, plan, err := engine.CommandContext(ctx, CommandSpec{
+			Name: "/bin/sh",
+			Args: []string{"-c", attack + "echo ready; read -r line; " + attack + "echo done"},
+			Dir:  root,
+		})
+		if err != nil {
+			t.Fatalf("CommandContext: %v", err)
+		}
+		t.Cleanup(plan.Cleanup)
+		stdin, err := command.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, err := command.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(stdout)
+		if line, err := reader.ReadString('\n'); err != nil || line != "ready\n" {
+			t.Fatalf("sandbox said %q, %v, want ready", line, err)
+		}
+		return func() string {
+			_ = stdin.Close()
+			rest, _ := io.ReadAll(reader)
+			if err := command.Wait(); err != nil {
+				t.Errorf("sandboxed command: %v", err)
+			}
+			return string(rest)
+		}
+	}
+
+	first, second := start(), start()
+	if got := first(); got != "done\n" {
+		t.Errorf("first sandbox said %q", got)
+	}
+	// Now the first one is gone, and the second must still be protected.
+	spec := filepath.Join(root, ".zero", "specs", "a.md")
+	if err := os.MkdirAll(filepath.Dir(spec), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spec, []byte("plan"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := second(); got != "done\n" {
+		t.Errorf("second sandbox said %q", got)
+	}
+	if data, err := os.ReadFile(spec); err != nil || string(data) != "plan" {
+		t.Errorf("the host's file = %q, %v", data, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, ".agents")); !os.IsNotExist(err) {
+		t.Errorf("the mount point .agents was left behind: %v", err)
+	}
+}
+
+func TestLinuxHelperRemovesGitMountPoints(t *testing.T) {
 	if os.Getenv("ZERO_SANDBOX_REAL_SMOKE") != "1" {
 		t.Skip("set ZERO_SANDBOX_REAL_SMOKE=1 to run real sandbox smoke tests")
 	}
@@ -407,38 +494,50 @@ func TestLinuxHelperPreservesAbsentProtectedMetadata(t *testing.T) {
 		t.Skipf("Linux sandbox backend unavailable: %s", backend.Message)
 	}
 
+	// The sandbox creates Zero's config and cache folders when they are missing.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("ZERO_OAUTH_TOKENS_PATH", "")
+	t.Setenv("ZERO_MCP_OAUTH_TOKENS_PATH", "")
 	root := t.TempDir()
 	engine := NewEngine(EngineOptions{WorkspaceRoot: root, Policy: DefaultPolicy(), Backend: backend})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	command, plan, err := engine.CommandContext(ctx, CommandSpec{
-		Name: "/bin/sh",
-		Args: []string{"-c", "set -eu; test ! -e .zero; mkdir .zero"},
-		Dir:  root,
-	})
-	if err != nil {
-		t.Fatalf("CommandContext: %v", err)
+	run := func(script string) error {
+		output, err := runLinuxSandboxSmokeCommand(t, engine, CommandSpec{Name: "/bin/sh", Args: []string{"-c", script}, Dir: root})
+		if err != nil {
+			t.Logf("%s: %v\n%s", script, err, output)
+		}
+		return err
 	}
-	defer plan.Cleanup()
-	output, runErr := command.CombinedOutput()
-	if runErr == nil {
-		t.Fatalf("sandbox reported success after protected metadata creation; output=%s", output)
+	if output, err := runLinuxSandboxSmokeCommand(t, engine, CommandSpec{Name: "/bin/sh", Args: []string{"-c", "true"}, Dir: root}); err != nil && linuxSandboxLaunchUnsupported(string(output)) {
+		t.Skipf("Linux sandbox launch is unsupported in this environment: %v\n%s", err, output)
 	}
-	if !strings.Contains(string(output), "blocked creation of protected workspace metadata path") {
-		t.Fatalf("sandbox did not explain protected metadata denial: %v\n%s", runErr, output)
+	// The second command still runs after the first one has ended, and hooks must
+	// stay closed for it all the time.
+	second := make(chan error, 1)
+	go func() {
+		second <- run("touch started; while test ! -e first-done; do sleep 0.05; done; sleep 0.2; ! mkdir -p .git/hooks/x && ! touch .git/config")
+	}()
+	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(root, "started")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the second command did not start")
+		}
 	}
-	if _, err := os.Lstat(filepath.Join(root, ".zero")); !os.IsNotExist(err) {
-		t.Fatalf("protected metadata path remained after execution: %v", err)
+	if err := run("! touch .git/hooks/x"); err != nil {
+		t.Errorf("first command could write to hooks: %v", err)
 	}
-	report, err := plan.ExecutionReport()
-	if err != nil {
-		t.Fatalf("ExecutionReport: %v", err)
+	if err := os.WriteFile(filepath.Join(root, "first-done"), nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if report.Denial == nil || report.Denial.Capability.Kind != execution.CapabilityProtectedMetadata {
-		t.Fatalf("execution report denial = %#v, want protected metadata", report.Denial)
+	if err := <-second; err != nil {
+		t.Errorf("second command could write to hooks or config: %v", err)
 	}
-	if report.Denial.Capability.Scope != filepath.Join(root, ".zero") {
-		t.Fatalf("denial scope = %q, want exact protected path", report.Denial.Capability.Scope)
+	if _, err := os.Lstat(filepath.Join(root, ".git")); !os.IsNotExist(err) {
+		t.Errorf(".git is still there after both commands: %v", err)
 	}
 }
 

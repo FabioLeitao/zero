@@ -258,7 +258,7 @@ func TestLinuxBwrapTempUsesHostWriteRoots(t *testing.T) {
 	}
 }
 
-func TestLinuxBwrapFilesystemPlanPreservesMissingProtectedMetadata(t *testing.T) {
+func TestLinuxBwrapFilesystemPlanMountsMissingProtectedMetadataReadOnly(t *testing.T) {
 	workspace := t.TempDir()
 	existing := filepath.Join(workspace, ".git")
 	if err := os.Mkdir(existing, 0o755); err != nil {
@@ -279,11 +279,9 @@ func TestLinuxBwrapFilesystemPlanPreservesMissingProtectedMetadata(t *testing.T)
 
 	plan := buildLinuxBwrapFilesystemPlan(profile)
 	assertArgsContainSequence(t, plan.Args, "--ro-bind", existing, existing)
-	if argsContainSequence(plan.Args, "--tmpfs", missing) || argsContainSequence(plan.Args, "--ro-bind", missing, missing) {
-		t.Fatalf("missing protected metadata must remain absent inside the sandbox: %#v", plan.Args)
-	}
-	if !reflect.DeepEqual(plan.ProtectedCreateTargets, []string{missing}) {
-		t.Fatalf("protected create targets = %#v, want %#v", plan.ProtectedCreateTargets, []string{missing})
+	assertArgsContainSequence(t, plan.Args, "--perms", "555", "--tmpfs", missing, "--remount-ro", missing)
+	if _, err := os.Lstat(missing); !os.IsNotExist(err) {
+		t.Fatalf("building the plan created %s: %v", missing, err)
 	}
 }
 
@@ -303,9 +301,6 @@ func TestLinuxBwrapSkipsMissingCredentialBaselines(t *testing.T) {
 	plan := buildLinuxBwrapFilesystemPlan(profile)
 	if stringSliceContains(plan.Args, missingCredential) {
 		t.Fatalf("absent credential baseline must not become a mount target: %#v", plan.Args)
-	}
-	if stringSliceContains(plan.ProtectedCreateTargets, missingCredential) {
-		t.Fatalf("credential baselines are not workspace metadata create targets: %#v", plan.ProtectedCreateTargets)
 	}
 	if _, err := os.Stat(filepath.Dir(missingCredential)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("building the plan materialized a host path: %v", err)
